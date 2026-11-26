@@ -37,4 +37,43 @@ If you'd like to explore this further, let me know if you want to see:
 • Whether you are migrating this Java app to .NET or designing a new system from scratch
 
  
-- Next: Week 1, customers and accounts modules.              
+# Weekly journal
+
+One short retrospective per week: what I learned, what was hard, what's next.
+
+## Week 1
+- Learned:
+Coming from C#/.NET, most of Week 1 was mapping what I already know onto Java and Spring. The concepts mostly carry over, and the differences are worth knowing.
+
+Language features
+
+Java records work like C# records, but the accessors are fullName() rather than FullName. I used them for request and response bodies.
+Sealed classes with permits, combined with a pattern-matching switch, give compiler-checked exhaustiveness. Adding a new subclass without handling it breaks the build, which C# doesn't enforce for type patterns.
+Switch expressions over enums must cover every constant, so removing the CLOSED case in AccountStatus.canTransitionTo fails at compile time.
+Optional<T> with .orElseThrow(...) replaces nullable returns and ?? throw, and stream().filter().map().toList() is the equivalent of LINQ.
+
+Spring and web layer
+
+@Service, @Repository and @Component are found by scanning, where .NET registers them explicitly in IServiceCollection. Constructor injection works the same way.
+Spring beans are singletons by default, which is not the same as the AddScoped default I'm used to.
+@RestController and @Valid with @NotBlank/@Email map to [ApiController] and DataAnnotations.
+@RestControllerAdvice with ProblemDetail is the equivalent of exception-handling middleware returning ProblemDetails, which gave me consistent 400/409/422 responses.
+Injecting java.time.Clock (like TimeProvider) makes time-dependent rules testable.
+
+Design ideas
+
+Modules talk through api packages. AccountService depends on the CustomerDirectory interface, not on Customer or its repository, which is why the service test can fake it with a short lambda. Week 9's ArchUnit test will enforce this.
+Domain classes (Customer, Account) have no Spring annotations, so their rules are tested with plain new and a fixed clock. That should keep the tests stable when JPA mapping arrives in Week 2.
+
+Testing
+
+JUnit 5 (@Test, @ParameterizedTest) maps to xUnit, and AssertJ maps to FluentAssertions.
+@WebMvcTest with MockMvc is a lighter version of WebApplicationFactory with a mocked service.
+Parameterized tests report each failing row separately, which makes bad table entries easy to spot.  
+
+# Weekly journal
+
+One short retrospective per week: what I learned, what was hard, what's next.
+
+## Week 2
+- Learned:
