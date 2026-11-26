@@ -77,3 +77,32 @@ One short retrospective per week: what I learned, what was hard, what's next.
 
 ## Week 2
 - Learned:
+Week 2 replaced the in-memory storage with PostgreSQL. The services and controllers barely changed, apart from adding transactions, which showed me the payoff of the repository interfaces from Week 1.
+
+Tools and mappings (Java vs. what I know from .NET)
+
+Flyway versioned migrations (V1__name.sql) run once, in order. They're like EF Core migrations or DbUp, and an applied migration is never edited, only followed by a V2.
+JPA entities (@Entity, @Column) with Hibernate as the implementation map to EF Core entities and EF Core itself.
+Spring Data's JpaRepository generates the implementation at startup, so I wrote no repository class. Derived queries like findByEmail replace LINQ Where/OrderBy.
+@Transactional on a service method acts as a unit of work, like SaveChanges in one transaction or TransactionScope.
+@Version is optimistic locking, like [ConcurrencyCheck]/rowversion. @Enumerated(EnumType.STRING) and AttributeConverter match EF Core's HasConversion and value converters.
+JdbcTemplate is the Dapper-style option, which I used for the account number sequence.
+Testcontainers runs a real PostgreSQL for the tests, as it does in .NET.
+
+Five ideas that stuck
+
+The database is the real guarantee. A Java check for a duplicate email gives a friendly message, but two simultaneous requests can both pass it. The UNIQUE constraint is what actually prevents duplicates, and the exception handler turns a violation into a 409. The CHECK constraints are tested with raw SQL to prove they reject bad values even if Java is bypassed.
+The persistence context. Hibernate caches loaded entities in a transaction and watches them for changes. That's why changeStatus needs no explicit update: the change is written at commit, as with EF Core's ChangeTracker. It also explains why the repository tests call flush() and clear() before reading. Otherwise findById returns the object just saved from the cache, and the test proves nothing about the database.
+Long version, not long. For an entity whose UUID id I assign myself, Spring Data uses a null version to tell "new, INSERT" from "existing, UPDATE". A primitive long can't be null, so every save would be treated as an update with an extra SELECT first.
+A failed statement poisons a PostgreSQL transaction. After one error, every later statement fails until rollback, which is why the two CHECK constraints are covered by two separate tests.
+Tests share one database. One container serves the whole test run, and ApiEndToEndTest commits real rows. So the repository tests assert on their own rows rather than assuming an empty table.
+
+Design decisions
+
+Domain classes now carry JPA annotations directly, recorded in ADR-011, and the Week 1 domain tests barely changed.
+Account stores a customerId instead of a @ManyToOne Customer, which keeps the modules decoupled. Lazy loading and the N+1 problem wait until mapped relationships are added.
+
+Hands-on results
+
+Data now survives an app restart, which was impossible in Week 1, and I inspected the schema and flyway_schema_history with psql.
+Hibernate prints the SQL in the local profile. Freezing an account shows a SELECT, then an UPDATE with where id=? and version=?.
