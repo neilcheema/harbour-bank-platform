@@ -1,8 +1,8 @@
 # Harbour Digital Banking Platform
 
-A portfolio project: a modular, cloud-ready digital banking backend in **Java 21 / Spring Boot 3** with an **Angular** front end. It models the services a retail bank's digital channels depend on: accounts, a double-entry ledger, safe money transfers, event-driven notifications, and a swappable adapter in front of a core banking system.
+A portfolio project: a modular, cloud-ready digital banking backend in **Java 21 / Spring Boot 3** with a React micro-frontend (Module Federation) and an Angular remote planned. It models the services a retail bank's digital channels depend on: accounts, a double-entry ledger, safe money transfers, event-driven notifications, and a swappable adapter in front of a core banking system.
 
-> **Status:** Weeks 0 to 2 are done (scaffold, customers and accounts, PostgreSQL persistence). Week 3 (the double-entry ledger) is in progress. This document is the blueprint; see [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) for the week-by-week build.
+> **Status:** Weeks 0 to 3 are done (scaffold, customers and accounts, PostgreSQL persistence, the double-entry ledger). A React micro-frontend (shell plus Accounts remote, in [`web/`](web/)) runs against the API. Week 4 (transfers) is next. This document is the blueprint; see [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) for the week-by-week build.
 >
 > **Disclaimer:** Personal learning project. Fictional bank ("Harbour"), **synthetic data only**. No real customer data, no employer systems, no proprietary information.
 
@@ -24,6 +24,15 @@ A portfolio project: a modular, cloud-ready digital banking backend in **Java 21
 - Regulatory completeness (KYC/AML, PCI, OSFI rules). These are noted as "production considerations" only.
 - Pixel-perfect UI. The front end exists to prove the API end to end.
 
+## Run it locally
+
+```bash
+docker compose up -d postgres
+SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run     # API on http://localhost:8080
+cd web && npm install && npm run dev                    # portal on http://localhost:3000
+```
+
+Create a customer (`POST /api/v1/customers`) and an account (`POST /api/v1/accounts`), paste the customer id on the portal's Home page, and open Accounts. Details and exercises are in [`web/README.md`](web/README.md); the design decision is in [ADR-014](docs/adr/ADR-014-react-module-federation-front-end.md).
 ---
 
 ## 2. Architecture

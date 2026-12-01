@@ -127,3 +127,17 @@ Hibernate prints the SQL in the local profile. Freezing an account shows a SELEC
   - The balanced-entry check is deferred to commit, so tests that roll back never trigger it. They need `set constraints all immediate`.
   - Deciding where each rule lives: Java, the database, or both.
 - Next: Week 4, transfers between customers: idempotency keys, retries, and concurrency tests. This also covers locking an account while it is being closed.
+
+## Front end: React micro-frontend (started alongside Week 3)
+- Learned:
+  - Module Federation: the shell (host) loads the Accounts remote at runtime, and each remote builds and deploys on its own. It is like a .NET host loading a plugin assembly, except it resolves in the browser.
+  - Shared singletons: react, react-redux, Redux Toolkit and `@harbour/shared` load once for the whole page. Two copies would break hooks and the Redux store.
+  - RTK Query: one shared `baseApi`, and each remote adds its own endpoints with `injectEndpoints`. A deposit invalidates the `Balance` and `Transactions` tags, so the balance and history refetch on their own.
+  - Error boundary plus Suspense: if a remote is down, the shell shows a Retry card and the rest of the app keeps working.
+  - The dev server proxies `/api` to Spring Boot on 8080, so no CORS is needed locally. It will be needed in a deployed setup (Week 5 security).
+  - Backend contract: the TypeScript types mirror the Java response records. Money crosses the wire as JSON numbers, which is fine for display. Never do arithmetic on it in JS.
+  - Ran it end to end against the real ledger: created a customer and account with curl, deposited from the web form, and saw the running balance in the history.
+- Hard:
+  - Getting curl commands pasted one at a time without garbling the terminal.
+  - Telling apart "UI bug" from "wrong request" (e.g. a literal `ACCOUNT_ID` in a URL gives a 400, not a UI error).
+- Next: Week 4, transfers with idempotency keys and concurrency tests. Then the Payments remote and a Withdraw button. JWT login replaces the pasted customer id in Week 5.
