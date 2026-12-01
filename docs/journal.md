@@ -106,3 +106,24 @@ Hands-on results
 
 Data now survives an app restart, which was impossible in Week 1, and I inspected the schema and flyway_schema_history with psql.
 Hibernate prints the SQL in the local profile. Freezing an account shows a SELECT, then an UPDATE with where id=? and version=?.
+
+
+
+## Week 3
+- Learned:
+  - Money is never a `double`. Java has no built-in `decimal`, so I use `BigDecimal` wrapped in a `Money` record that always has two decimal places. That fixes the trap where `BigDecimal.equals` treats `10` and `10.00` as different.
+  - Reject, don't round: a sub-cent amount like `1.005` is refused. Rounding happens only in calculations such as interest, and it uses banker's rounding (a tie goes to the even cent). This is the same as .NET's `Math.Round` default.
+  - Double-entry bookkeeping: every movement is a journal entry whose debits equal its credits. A customer's balance is money the bank owes, so a credit increases it. All balances in the ledger always add up to zero.
+  - Never edit history. Entries are append-only, and a mistake is fixed with a reversal entry. A reversal can only happen once, and it still has to respect the overdraft rule.
+  - The database is the real guarantee. V2 adds a check at commit that every entry balances, append-only triggers, `amount > 0`, a no-overdraft `CHECK`, and a unique index so an entry can be reversed only once. The Java checks only give friendlier error messages.
+  - Cached balances stay correct under concurrency. The database adds each change itself (`SET balance = balance + :delta`), so there is no read-modify-write in Java. Rows are always updated in the same account order, so two entries cannot deadlock.
+  - A SQL window function gives each history line its running balance, and paging and filters are applied after it is computed.
+  - Design decisions: `accounts` calls the ledger and never the reverse. The ledger uses plain SQL (`JdbcClient`, like Dapper) while customers and accounts use JPA (like EF Core), each where it fits.
+  - A new sealed `ApiException` subtype made the compiler point to the one `switch` that needed updating.
+  - Test layers: plain unit tests, randomized property tests (500 random entries per property), fakes, a real PostgreSQL via Testcontainers, and end-to-end tests.
+- Hard:
+  - The `BigDecimal` scale trap and choosing a rounding policy.
+  - PostgreSQL checks `CHECK` constraints on the proposed row before it looks for a conflict, so `INSERT ... ON CONFLICT DO UPDATE` could not apply a negative balance change. The fix was to make sure the row exists first, then update it. Running the SQL on a real database found this; mocks would not have.
+  - The balanced-entry check is deferred to commit, so tests that roll back never trigger it. They need `set constraints all immediate`.
+  - Deciding where each rule lives: Java, the database, or both.
+- Next: Week 4, transfers between customers: idempotency keys, retries, and concurrency tests. This also covers locking an account while it is being closed.
