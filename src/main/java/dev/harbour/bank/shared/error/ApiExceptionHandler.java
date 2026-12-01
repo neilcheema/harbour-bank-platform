@@ -33,6 +33,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case NotFoundException e -> HttpStatus.NOT_FOUND;
             case ConflictException e -> HttpStatus.CONFLICT;
             case BusinessRuleException e -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case InvalidRequestException e -> HttpStatus.BAD_REQUEST;
         };
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, ex.getMessage());
         problem.setTitle(status.getReasonPhrase());

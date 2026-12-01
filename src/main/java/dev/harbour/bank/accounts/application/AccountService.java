@@ -6,8 +6,17 @@ import dev.harbour.bank.accounts.domain.AccountStatus;
 import dev.harbour.bank.accounts.domain.AccountType;
 import dev.harbour.bank.customers.api.CustomerDirectory;
 import dev.harbour.bank.customers.api.CustomerView;
+import dev.harbour.bank.ledger.api.Ledger;
+import dev.harbour.bank.ledger.domain.HistoryItem;
+import dev.harbour.bank.ledger.domain.HistoryQuery;
+import dev.harbour.bank.ledger.domain.JournalEntry;
+import dev.harbour.bank.ledger.domain.Posting;
+import dev.harbour.bank.ledger.domain.SystemAccounts;
 import dev.harbour.bank.shared.error.BusinessRuleException;
 import dev.harbour.bank.shared.error.NotFoundException;
+import dev.harbour.bank.shared.money.Money;
+import dev.harbour.bank.shared.paging.PageResult;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.Currency;
 import java.util.List;
@@ -25,13 +34,19 @@ public class AccountService {
     private final AccountRepository accounts;
     private final CustomerDirectory customers; // the customers module's public interface only
     private final AccountNumberGenerator numbers;
+    private final Ledger ledger; // the ledger module's public interface only
     private final Clock clock;
 
     public AccountService(
-            AccountRepository accounts, CustomerDirectory customers, AccountNumberGenerator numbers, Clock clock) {
+            AccountRepository accounts,
+            CustomerDirectory customers,
+            AccountNumberGenerator numbers,
+            Ledger ledger,
+            Clock clock) {
         this.accounts = accounts;
         this.customers = customers;
         this.numbers = numbers;
+        this.ledger = ledger;
         this.clock = clock;
     }
 
@@ -78,7 +93,83 @@ public class AccountService {
     @Transactional
     public Account changeStatus(UUID id, AccountStatus target) {
         Account account = accounts.findById(id).orElseThrow(() -> new NotFoundException("Account", id));
+        // Week 3 rule: an account can only be closed when nothing is left in it. (A deposit arriving
+        // between this check and the commit is a race that Week 4's concurrency work addresses.)
+        if (target == AccountStatus.CLOSED
+                && account.status().canTransitionTo(target)
+                && !ledger.balanceOf(id, account.currency()).isZero()) {
+            throw new BusinessRuleException("Account %s cannot be closed: its balance is not zero"
+                    .formatted(account.accountNumber()));
+        }
         account.changeStatus(target);
         return accounts.save(account);
+    }
+
+    @Transactional(readOnly = true)
+    public Money balance(UUID id) {
+        Account account = get(id);
+        return ledger.balanceOf(account.id(), account.currency());
+    }
+
+    /**
+     * Money arrives from outside the bank: the customer's account is credited and the bank's cash
+     * account is debited. One balanced entry, so both sides commit together.
+     */
+    @Transactional
+    public Movement deposit(UUID id, BigDecimal amount, String description) {
+        Account account = requireActive(id);
+        Money money = positiveAmount(amount, account);
+        JournalEntry entry = ledger.post(JournalEntry.of(
+                descriptionOr(description, "Deposit"),
+                List.of(
+                        Posting.debit(SystemAccounts.cash(account.currency()), money),
+                        Posting.credit(account.id(), money)),
+                clock));
+        return movement(entry, money, account);
+    }
+
+    /** Money leaves the bank. The ledger's overdraft constraint rejects it if the balance is too low. */
+    @Transactional
+    public Movement withdraw(UUID id, BigDecimal amount, String description) {
+        Account account = requireActive(id);
+        Money money = positiveAmount(amount, account);
+        JournalEntry entry = ledger.post(JournalEntry.of(
+                descriptionOr(description, "Withdrawal"),
+                List.of(
+                        Posting.debit(account.id(), money),
+                        Posting.credit(SystemAccounts.cash(account.currency()), money)),
+                clock));
+        return movement(entry, money, account);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<HistoryItem> history(UUID id, HistoryQuery query) {
+        get(id); // 404 for an unknown account instead of an empty page
+        return ledger.history(id, query);
+    }
+
+    private Account requireActive(UUID id) {
+        Account account = accounts.findById(id).orElseThrow(() -> new NotFoundException("Account", id));
+        if (account.status() != AccountStatus.ACTIVE) {
+            throw new BusinessRuleException("Account %s is %s and cannot take part in transactions"
+                    .formatted(account.accountNumber(), account.status()));
+        }
+        return account;
+    }
+
+    private static Money positiveAmount(BigDecimal amount, Account account) {
+        Money money = Money.of(amount, account.currency()); // rejects more than two decimal places
+        if (!money.isPositive()) {
+            throw new BusinessRuleException("The amount must be greater than zero");
+        }
+        return money;
+    }
+
+    private static String descriptionOr(String description, String fallback) {
+        return description == null || description.isBlank() ? fallback : description;
+    }
+
+    private Movement movement(JournalEntry entry, Money amount, Account account) {
+        return new Movement(entry.id(), entry.postedAt(), amount, ledger.balanceOf(account.id(), account.currency()));
     }
 }

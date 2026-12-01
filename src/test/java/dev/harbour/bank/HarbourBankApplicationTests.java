@@ -28,6 +28,17 @@ class HarbourBankApplicationTests extends PostgresTestSupport {
     }
 
     @Test
+    void flywayAppliedTheLedgerMigration() {
+        Integer applied = jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version = '2' and success", Integer.class);
+        assertThat(applied).isEqualTo(1);
+        // The bank's two cash accounts are seeded by V2.
+        Integer cashAccounts = jdbc.queryForObject(
+                "select count(*) from account_balances where overdraft_allowed", Integer.class);
+        assertThat(cashAccounts).isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
     void flywayAppliedTheFirstMigration() {
         Integer applied = jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version = '1' and success", Integer.class);

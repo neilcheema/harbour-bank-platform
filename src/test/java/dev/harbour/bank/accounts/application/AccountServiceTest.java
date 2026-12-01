@@ -9,8 +9,15 @@ import dev.harbour.bank.accounts.domain.AccountType;
 import dev.harbour.bank.accounts.infra.InMemoryAccountRepository;
 import dev.harbour.bank.customers.api.CustomerDirectory;
 import dev.harbour.bank.customers.api.CustomerView;
+import dev.harbour.bank.ledger.application.LedgerService;
+import dev.harbour.bank.ledger.domain.Direction;
+import dev.harbour.bank.ledger.domain.HistoryQuery;
+import dev.harbour.bank.ledger.domain.SystemAccounts;
+import dev.harbour.bank.ledger.infra.InMemoryLedgerRepository;
 import dev.harbour.bank.shared.error.BusinessRuleException;
 import dev.harbour.bank.shared.error.NotFoundException;
+import dev.harbour.bank.shared.money.Money;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -44,7 +51,9 @@ class AccountServiceTest {
     private final AtomicLong nextNumber = new AtomicLong(1_000_000_000L);
     private final AccountNumberGenerator numbers = () -> "HB-%010d".formatted(nextNumber.getAndIncrement());
 
-    private final AccountService service = new AccountService(repository, directory, numbers, clock);
+    private final LedgerService ledger = new LedgerService(new InMemoryLedgerRepository(), clock);
+
+    private final AccountService service = new AccountService(repository, directory, numbers, ledger, clock);
 
     @Test
     void opensAnActiveAccountForAnActiveCustomer() {
@@ -132,5 +141,141 @@ class AccountServiceTest {
         assertThat(service.list(activeCustomer)).containsExactly(a, b);
         assertThat(service.list(null)).containsExactly(a, b);
         assertThat(service.list(UUID.randomUUID())).isEmpty();
+    }
+
+    // ---- Week 3: money -------------------------------------------------------------------------
+
+    private static BigDecimal amount(String value) {
+        return new BigDecimal(value);
+    }
+
+    @Test
+    void depositCreditsTheAccount() {
+        Account account = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+
+        Movement movement = service.deposit(account.id(), amount("100.00"), "Paycheque");
+
+        assertThat(movement.amount()).isEqualTo(Money.cad("100.00"));
+        assertThat(movement.balanceAfter()).isEqualTo(Money.cad("100.00"));
+        assertThat(service.balance(account.id())).isEqualTo(Money.cad("100.00"));
+        // The other side of the entry is the bank's own cash account.
+        assertThat(ledger.balanceOf(SystemAccounts.CASH_CAD, java.util.Currency.getInstance("CAD")))
+                .isEqualTo(Money.cad("-100.00"));
+    }
+
+    @Test
+    void depositInUsdUsesTheUsdCashAccount() {
+        Account account = service.open(activeCustomer, AccountType.SAVINGS, "USD");
+
+        service.deposit(account.id(), amount("25.00"), null);
+
+        assertThat(service.balance(account.id())).isEqualTo(Money.usd("25.00"));
+        assertThat(ledger.balanceOf(SystemAccounts.CASH_USD, java.util.Currency.getInstance("USD")))
+                .isEqualTo(Money.usd("-25.00"));
+    }
+
+    @Test
+    void withdrawalReducesTheBalance() {
+        Account account = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        service.deposit(account.id(), amount("100.00"), null);
+
+        Movement movement = service.withdraw(account.id(), amount("30.25"), "ATM");
+
+        assertThat(movement.balanceAfter()).isEqualTo(Money.cad("69.75"));
+    }
+
+    @Test
+    void cannotWithdrawMoreThanTheBalance() {
+        Account account = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        service.deposit(account.id(), amount("10.00"), null);
+
+        assertThatThrownBy(() -> service.withdraw(account.id(), amount("10.01"), null))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Insufficient funds");
+        assertThat(service.balance(account.id())).isEqualTo(Money.cad("10.00"));
+    }
+
+    @Test
+    void rejectsZeroNegativeAndSubCentAmounts() {
+        Account account = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+
+        assertThatThrownBy(() -> service.deposit(account.id(), amount("0"), null))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("greater than zero");
+        assertThatThrownBy(() -> service.deposit(account.id(), amount("-5.00"), null))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("greater than zero");
+        assertThatThrownBy(() -> service.deposit(account.id(), amount("1.005"), null))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("decimal places");
+    }
+
+    @Test
+    void frozenAndClosedAccountsCannotTransact() {
+        Account frozen = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        service.changeStatus(frozen.id(), AccountStatus.FROZEN);
+        Account closed = service.open(activeCustomer, AccountType.SAVINGS, "CAD");
+        service.changeStatus(closed.id(), AccountStatus.CLOSED);
+
+        assertThatThrownBy(() -> service.deposit(frozen.id(), amount("1.00"), null))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("FROZEN");
+        assertThatThrownBy(() -> service.withdraw(closed.id(), amount("1.00"), null))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("CLOSED");
+    }
+
+    @Test
+    void unknownAccountIsNotFoundForEveryMoneyOperation() {
+        UUID unknown = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.deposit(unknown, amount("1.00"), null)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.balance(unknown)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.history(unknown, HistoryQuery.firstPage()))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void accountWithMoneyInItCannotBeClosed() {
+        Account account = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        service.deposit(account.id(), amount("0.01"), null);
+
+        assertThatThrownBy(() -> service.changeStatus(account.id(), AccountStatus.CLOSED))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("balance is not zero");
+        assertThat(service.get(account.id()).status()).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void accountCanBeClosedOnceEmptied() {
+        Account account = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        service.deposit(account.id(), amount("40.00"), null);
+        service.withdraw(account.id(), amount("40.00"), null);
+
+        assertThat(service.changeStatus(account.id(), AccountStatus.CLOSED).status()).isEqualTo(AccountStatus.CLOSED);
+    }
+
+    @Test
+    void frozenAccountWithMoneyCanStillBeUnfrozen() {
+        Account account = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        service.deposit(account.id(), amount("5.00"), null);
+        service.changeStatus(account.id(), AccountStatus.FROZEN);
+
+        assertThat(service.changeStatus(account.id(), AccountStatus.ACTIVE).status()).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void historyListsDepositsAndWithdrawals() {
+        Account account = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        service.deposit(account.id(), amount("100.00"), "Paycheque");
+        service.withdraw(account.id(), amount("20.00"), "Groceries");
+
+        var page = service.history(account.id(), HistoryQuery.firstPage());
+
+        assertThat(page.items()).hasSize(2);
+        assertThat(page.items().get(0).description()).isEqualTo("Groceries");
+        assertThat(page.items().get(0).direction()).isEqualTo(Direction.DEBIT);
+        assertThat(page.items().get(0).balanceAfter()).isEqualTo(Money.cad("80.00"));
+        assertThat(page.items().get(1).description()).isEqualTo("Paycheque");
     }
 }

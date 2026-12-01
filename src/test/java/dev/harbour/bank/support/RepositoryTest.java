@@ -3,6 +3,7 @@ package dev.harbour.bank.support;
 import dev.harbour.bank.accounts.infra.JpaAccountRepository;
 import dev.harbour.bank.accounts.infra.SequenceAccountNumberGenerator;
 import dev.harbour.bank.customers.infra.JpaCustomerRepository;
+import dev.harbour.bank.ledger.infra.JdbcLedgerRepository;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -27,5 +28,10 @@ import org.springframework.context.annotation.Import;
 // By default @DataJpaTest swaps in an in-memory database. We want the real PostgreSQL instead.
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 // @DataJpaTest does not scan @Repository/@Component classes, so list the ones under test.
-@Import({JpaCustomerRepository.class, JpaAccountRepository.class, SequenceAccountNumberGenerator.class})
+@Import({
+    JpaCustomerRepository.class,
+    JpaAccountRepository.class,
+    SequenceAccountNumberGenerator.class,
+    JdbcLedgerRepository.class
+})
 public @interface RepositoryTest {}
