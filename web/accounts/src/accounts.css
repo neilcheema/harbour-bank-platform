@@ -1,0 +1,12 @@
+.account-grid { list-style: none; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.account-grid a { display: flex; flex-direction: column; text-decoration: none; color: inherit; margin-bottom: .5rem; }
+.account-type { font-size: .8rem; letter-spacing: .05em; color: #5b6b76; }
+.account-number { font-family: ui-monospace, monospace; }
+.badge { margin-left: .5rem; padding: .1rem .5rem; border-radius: 1rem; background: #fde7e5; color: #b3261e; font-size: .8rem; }
+.balance { font-size: 2rem; margin: .25rem 0; }
+.txn-list { list-style: none; padding: 0; }
+.txn-list li { display: flex; justify-content: space-between; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid #e3e8eb; }
+.txn-list small { display: block; color: #5b6b76; }
+.txn-list .in span:last-child { color: #1b7a3d; text-align: right; }
+.txn-list .out span:last-child { text-align: right; }
+.pager { display: flex; justify-content: space-between; align-items: center; }

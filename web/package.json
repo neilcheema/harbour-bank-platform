@@ -1,0 +1,16 @@
+{
+  "name": "harbour-web",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["shared", "shell", "accounts"],
+  "scripts": {
+    "dev": "npm-run-all --parallel dev:accounts dev:shell",
+    "dev:shell": "npm run dev -w @harbour/shell",
+    "dev:accounts": "npm run dev -w @harbour/accounts",
+    "build": "npm run build -w @harbour/accounts && npm run build -w @harbour/shell",
+    "typecheck": "npm run typecheck -w @harbour/shared && npm run typecheck -w @harbour/accounts && npm run typecheck -w @harbour/shell"
+  },
+  "devDependencies": {
+    "npm-run-all2": "^7.0.1"
+  }
+}
