@@ -4,6 +4,7 @@ import dev.harbour.bank.accounts.infra.JpaAccountRepository;
 import dev.harbour.bank.accounts.infra.SequenceAccountNumberGenerator;
 import dev.harbour.bank.customers.infra.JpaCustomerRepository;
 import dev.harbour.bank.ledger.infra.JdbcLedgerRepository;
+import dev.harbour.bank.transfers.infra.JdbcTransferRepository;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -32,6 +33,7 @@ import org.springframework.context.annotation.Import;
     JpaCustomerRepository.class,
     JpaAccountRepository.class,
     SequenceAccountNumberGenerator.class,
-    JdbcLedgerRepository.class
+    JdbcLedgerRepository.class,
+    JdbcTransferRepository.class
 })
 public @interface RepositoryTest {}

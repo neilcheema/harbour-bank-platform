@@ -39,6 +39,17 @@ class HarbourBankApplicationTests extends PostgresTestSupport {
     }
 
     @Test
+    void flywayAppliedTheTransfersMigration() {
+        Integer applied = jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version = '3' and success", Integer.class);
+        assertThat(applied).isEqualTo(1);
+        // The unique key that makes retries safe is part of the schema.
+        Integer uniqueKey = jdbc.queryForObject(
+                "select count(*) from pg_constraint where conname = 'uq_transfers_idempotency_key'", Integer.class);
+        assertThat(uniqueKey).isEqualTo(1);
+    }
+
+    @Test
     void flywayAppliedTheFirstMigration() {
         Integer applied = jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version = '1' and success", Integer.class);

@@ -23,3 +23,4 @@ Week 3 adds the ledger: the record of every movement of money. Balances must alw
 - The price: the database cannot stop a posting to an account id that does not exist. The accounts service does that check, and a Week 9 reconciliation job can scan for orphans.
 - Two persistence styles in one project, deliberately, each used where it fits.
 - Known gap, left for Week 4: closing an account checks the balance but does not lock it, so a deposit landing between the check and the commit could slip in.
+  *Update (Week 4): closed. Account rows are now locked for close, deposit, withdrawal and transfer; see ADR-015.*

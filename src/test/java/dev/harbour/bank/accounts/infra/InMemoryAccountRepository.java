@@ -2,6 +2,7 @@ package dev.harbour.bank.accounts.infra;
 
 import dev.harbour.bank.accounts.domain.Account;
 import dev.harbour.bank.accounts.domain.AccountRepository;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -42,5 +43,21 @@ public class InMemoryAccountRepository implements AccountRepository {
     @Override
     public List<Account> findAll() {
         return store.values().stream().sorted(BY_CREATION).toList();
+    }
+
+    /** No real locking in the fake (unit tests run on one thread); it only mirrors the ordering. */
+    @Override
+    public Optional<Account> findByIdForUpdate(UUID id) {
+        return findById(id);
+    }
+
+    @Override
+    public List<Account> findAllByIdForUpdate(Collection<UUID> ids) {
+        return ids.stream()
+                .distinct()
+                .map(store::get)
+                .filter(java.util.Objects::nonNull)
+                .sorted(Comparator.comparing(Account::id))
+                .toList();
     }
 }

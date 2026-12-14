@@ -2,6 +2,7 @@ package dev.harbour.bank.accounts.infra;
 
 import dev.harbour.bank.accounts.domain.Account;
 import dev.harbour.bank.accounts.domain.AccountRepository;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,5 +36,15 @@ public class JpaAccountRepository implements AccountRepository {
     @Override
     public List<Account> findAll() {
         return jpa.findAllByOrderByCreatedAtAscAccountNumberAsc();
+    }
+
+    @Override
+    public Optional<Account> findByIdForUpdate(UUID id) {
+        return jpa.findByIdForUpdate(id);
+    }
+
+    @Override
+    public List<Account> findAllByIdForUpdate(Collection<UUID> ids) {
+        return jpa.findAllByIdForUpdate(ids);
     }
 }

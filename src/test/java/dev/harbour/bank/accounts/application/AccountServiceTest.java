@@ -3,6 +3,7 @@ package dev.harbour.bank.accounts.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.harbour.bank.accounts.api.AccountView;
 import dev.harbour.bank.accounts.domain.Account;
 import dev.harbour.bank.accounts.domain.AccountStatus;
 import dev.harbour.bank.accounts.domain.AccountType;
@@ -21,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -277,5 +279,36 @@ class AccountServiceTest {
         assertThat(page.items().get(0).direction()).isEqualTo(Direction.DEBIT);
         assertThat(page.items().get(0).balanceAfter()).isEqualTo(Money.cad("80.00"));
         assertThat(page.items().get(1).description()).isEqualTo("Paycheque");
+    }
+
+    // --- Week 4: the module's public interface for transfers -------------------------------------
+
+    @Test
+    void lockForPostingReturnsTheAccountsInAscendingIdOrder() {
+        Account a = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        Account b = service.open(activeCustomer, AccountType.SAVINGS, "CAD");
+
+        var views = service.lockForPosting(List.of(b.id(), a.id(), a.id()));
+
+        assertThat(views).hasSize(2);
+        List<UUID> ids = views.stream().map(AccountView::id).toList();
+        assertThat(ids).isSorted();
+        assertThat(views.stream().map(AccountView::accountNumber).toList())
+                .containsExactlyInAnyOrder(a.accountNumber(), b.accountNumber());
+    }
+
+    @Test
+    void lockForPostingRejectsMissingAndInactiveAccounts() {
+        Account active = service.open(activeCustomer, AccountType.CHEQUING, "CAD");
+        Account frozen = service.open(activeCustomer, AccountType.SAVINGS, "CAD");
+        service.changeStatus(frozen.id(), AccountStatus.FROZEN);
+        UUID ghost = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.lockForPosting(List.of(active.id(), ghost)))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessageContaining(ghost.toString());
+        assertThatThrownBy(() -> service.lockForPosting(List.of(active.id(), frozen.id())))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("FROZEN");
     }
 }

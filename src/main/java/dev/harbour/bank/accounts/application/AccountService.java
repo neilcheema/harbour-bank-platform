@@ -1,5 +1,7 @@
 package dev.harbour.bank.accounts.application;
 
+import dev.harbour.bank.accounts.api.AccountDirectory;
+import dev.harbour.bank.accounts.api.AccountView;
 import dev.harbour.bank.accounts.domain.Account;
 import dev.harbour.bank.accounts.domain.AccountRepository;
 import dev.harbour.bank.accounts.domain.AccountStatus;
@@ -18,15 +20,17 @@ import dev.harbour.bank.shared.money.Money;
 import dev.harbour.bank.shared.paging.PageResult;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class AccountService {
+public class AccountService implements AccountDirectory {
 
     static final int MAX_OPEN_ACCOUNTS_PER_CUSTOMER = 3;
     private static final Set<String> SUPPORTED_CURRENCIES = Set.of("CAD", "USD");
@@ -89,12 +93,14 @@ public class AccountService {
     /**
      * Inside this transaction the loaded account is "managed": Hibernate notices the status change and
      * writes it when the transaction commits, guarded by the version column (optimistic locking).
+     *
+     * <p>The account row is also locked (Week 4). Deposits, withdrawals and transfers lock the same row
+     * before they post, so "is the balance zero?" cannot change between this check and the commit: a
+     * concurrent deposit waits, then finds the account CLOSED and is refused.
      */
     @Transactional
     public Account changeStatus(UUID id, AccountStatus target) {
-        Account account = accounts.findById(id).orElseThrow(() -> new NotFoundException("Account", id));
-        // Week 3 rule: an account can only be closed when nothing is left in it. (A deposit arriving
-        // between this check and the commit is a race that Week 4's concurrency work addresses.)
+        Account account = accounts.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Account", id));
         if (target == AccountStatus.CLOSED
                 && account.status().canTransitionTo(target)
                 && !ledger.balanceOf(id, account.currency()).isZero()) {
@@ -148,13 +154,41 @@ public class AccountService {
         return ledger.history(id, query);
     }
 
+    /**
+     * Locks the account row (so a concurrent close or freeze waits for this transaction) and checks it is
+     * ACTIVE. The lock is held until the surrounding transaction commits.
+     */
     private Account requireActive(UUID id) {
-        Account account = accounts.findById(id).orElseThrow(() -> new NotFoundException("Account", id));
+        Account account = accounts.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Account", id));
+        return requireActive(account);
+    }
+
+    private static Account requireActive(Account account) {
         if (account.status() != AccountStatus.ACTIVE) {
             throw new BusinessRuleException("Account %s is %s and cannot take part in transactions"
                     .formatted(account.accountNumber(), account.status()));
         }
         return account;
+    }
+
+    /**
+     * MANDATORY: a row lock lasts only as long as the transaction that took it. If this were called
+     * without a surrounding transaction, the locks would be released the moment the method returned and
+     * would protect nothing, so Spring refuses the call instead.
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<AccountView> lockForPosting(Collection<UUID> accountIds) {
+        List<Account> locked = accounts.findAllByIdForUpdate(accountIds);
+        if (locked.size() != accountIds.stream().distinct().count()) {
+            Set<UUID> found = locked.stream().map(Account::id).collect(java.util.stream.Collectors.toSet());
+            UUID missing = accountIds.stream().filter(id -> !found.contains(id)).findFirst().orElseThrow();
+            throw new NotFoundException("Account", missing);
+        }
+        return locked.stream()
+                .map(AccountService::requireActive)
+                .map(a -> new AccountView(a.id(), a.accountNumber(), a.currency()))
+                .toList();
     }
 
     private static Money positiveAmount(BigDecimal amount, Account account) {
