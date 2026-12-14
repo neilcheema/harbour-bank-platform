@@ -94,6 +94,15 @@ class TransferConcurrencyTest extends PostgresTestSupport {
                 "select coalesce(sum(balance), 0) from account_balances where account_id = ?", BigDecimal.class, account);
     }
 
+    /** The transfer id in a response body. A lambda cannot throw checked exceptions, hence the wrapper. */
+    private static String transferId(MvcResult r) {
+        try {
+            return JsonPath.read(r.getResponse().getContentAsString(), "$.id");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     private static int status(MvcResult r) {
         return r.getResponse().getStatus();
     }
@@ -121,7 +130,7 @@ class TransferConcurrencyTest extends PostgresTestSupport {
         assertThat(count(results, 201)).as("exactly one creation").isEqualTo(1);
         assertThat(count(results, 200)).as("everyone else gets the stored result").isEqualTo(9);
         assertThat(results.stream()
-                        .map(r -> JsonPath.<String>read(r.getResponse().getContentAsString(), "$.id"))
+                        .map(TransferConcurrencyTest::transferId)
                         .distinct())
                 .as("all ten answers describe the same transfer")
                 .hasSize(1);

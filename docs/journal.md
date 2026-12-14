@@ -141,3 +141,22 @@ Hibernate prints the SQL in the local profile. Freezing an account shows a SELEC
   - Getting curl commands pasted one at a time without garbling the terminal.
   - Telling apart "UI bug" from "wrong request" (e.g. a literal `ACCOUNT_ID` in a URL gives a 400, not a UI error).
 - Next: Week 4, transfers with idempotency keys and concurrency tests. Then the Payments remote and a Withdraw button. JWT login replaces the pasted customer id in Week 5.
+
+## Week 4: Transfers, idempotency and concurrency
+- Learned:
+  - Idempotency means "same request, same effect". The client sends an `Idempotency-Key` header, and retries with the same key never move money twice. First call returns 201, a replay returns 200 with `Idempotent-Replayed: true`, and the same key with a different body returns 409.
+  - The unique index is the lock. "Check if the key exists, then insert" has a gap another request can slip into. `INSERT ... ON CONFLICT DO NOTHING` has no gap: the database lets one transaction win and makes the others wait, then they find the row and replay it.
+  - One transaction for everything: claim the key, lock the accounts, post the journal entry. A failed transfer rolls the claim back too, so the client can fix the cause and retry with the same key.
+  - Deadlocks need a cycle (A holds 1 and wants 2, B holds 2 and wants 1). The cure is to lock in the same order every time. Accounts are locked with `SELECT ... ORDER BY id FOR UPDATE`, and balance rows are updated in the same fixed order.
+  - Pessimistic row locks suit money under contention, where waiting briefly is better than retry storms. Optimistic locking (`@Version`) stays for ordinary edits. C# counterparts: `UPDLOCK` and `RowVersion`.
+  - A lock only lives as long as its transaction. That is why `lockForPosting` uses `Propagation.MANDATORY`: called without a transaction it would look safe and protect nothing, so Spring refuses it.
+  - I closed the gap I wrote down in Week 3: closing an account while a deposit arrives. Close, deposit, withdraw and transfer now lock the same account row, and the test repeats the race 15 times because races hide.
+  - Concurrency tests: threads released together with a latch, real commits on PostgreSQL, a timeout that turns a deadlock into a failed test, and checks on the database afterwards (money conserved, no negative balance, cached balance equals the sum of postings). Ten parallel requests with one key produced exactly one transfer, and 200 transfers among 5 accounts conserved the money.
+  - ADR-015 has a table of races I tried to break it with, and a test for each.
+- Hard:
+  - The patch needed two fix rounds before everything was green, and both were mistakes in test code, not in the transfer logic.
+    1. A checked exception (`getContentAsString`) used inside a stream lambda, which cannot throw. The fix was a small helper method.
+    2. Two bugs in the tests: re-stubbing a Mockito mock that already throws (use `willThrow(...).given(mock)`), and a second statement after a constraint error in the same test, because PostgreSQL aborts the whole transaction after the first error. One failing statement per test.
+  - Reminder for the AI workflow: the AI could not run Maven or the Spring and Testcontainers tests in its sandbox. It verified the SQL on a real PostgreSQL and the plain-Java rules with stubs, and I ran everything else. My run is what found the two test mistakes, so my job is to run it, read the failure and report it.
+  - Thinking in interleavings: the code is small, and the difficulty is asking "what can happen between these two steps?"
+- Next: Week 5, security (JWT/OAuth2), which brings per-user idempotency keys, authorisation on accounts and transfers, and CORS for the React portal. Known limits to carry forward are in ADR-015: global keys, keys kept forever, idempotency for deposits and withdrawals, and the single cash-account row.

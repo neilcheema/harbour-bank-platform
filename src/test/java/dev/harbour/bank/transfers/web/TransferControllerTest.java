@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -150,17 +151,29 @@ class TransferControllerTest {
         verifyNoInteractions(service);
     }
 
+    // A mock that already throws cannot be stubbed again with given(service.transfer(...)), because that
+    // call would throw while stubbing. willThrow(...).given(mock) avoids calling the method. One test each
+    // keeps the three mappings independent.
     @Test
-    void domainErrorsMapToTheirStatuses() throws Exception {
-        given(service.transfer(any())).willThrow(new BusinessRuleException("Insufficient funds"));
+    void insufficientFundsIs422() throws Exception {
+        willThrow(new BusinessRuleException("Insufficient funds")).given(service).transfer(any());
+
         mvc.perform(postTransfer("k1", body("25.00", "CAD")))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.detail").value("Insufficient funds"));
+    }
 
-        given(service.transfer(any())).willThrow(new ConflictException("The Idempotency-Key was already used"));
+    @Test
+    void aKeyReusedForADifferentRequestIs409() throws Exception {
+        willThrow(new ConflictException("The Idempotency-Key was already used")).given(service).transfer(any());
+
         mvc.perform(postTransfer("k2", body("25.00", "CAD"))).andExpect(status().isConflict());
+    }
 
-        given(service.transfer(any())).willThrow(new NotFoundException("Account", from));
+    @Test
+    void anUnknownAccountIs404() throws Exception {
+        willThrow(new NotFoundException("Account", from)).given(service).transfer(any());
+
         mvc.perform(postTransfer("k3", body("25.00", "CAD"))).andExpect(status().isNotFound());
     }
 

@@ -86,11 +86,17 @@ class JdbcTransferRepositoryTest extends PostgresTestSupport {
                 .hasMessageContaining("ck_transfers_distinct");
     }
 
+    // One failing statement per test: after a constraint error PostgreSQL aborts the whole transaction
+    // (and each test runs inside one), so a second statement in the same test would fail for that reason.
     @Test
-    void theDatabaseRefusesAZeroAmountAndABadStatus() {
+    void theDatabaseRefusesAZeroAmount() {
         assertThatThrownBy(() -> insertRaw(0, "COMPLETED"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_transfers_amount");
+    }
+
+    @Test
+    void theDatabaseRefusesAnUnknownStatus() {
         assertThatThrownBy(() -> insertRaw(5, "PENDING"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_transfers_status");
