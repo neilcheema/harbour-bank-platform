@@ -9,7 +9,11 @@ package dev.harbour.bank.shared.error;
  * until it is handled, which is exactly the safety net we want.
  */
 public abstract sealed class ApiException extends RuntimeException
-        permits NotFoundException, ConflictException, BusinessRuleException, InvalidRequestException {
+        permits NotFoundException,
+                ConflictException,
+                BusinessRuleException,
+                InvalidRequestException,
+                RateLimitedException {
 
     protected ApiException(String message) {
         super(message);

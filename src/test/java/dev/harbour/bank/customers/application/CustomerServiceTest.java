@@ -38,6 +38,41 @@ class CustomerServiceTest {
                 .hasMessageContaining("email");
     }
 
+    // ---- Week 5: a customer profile belongs to a login
+
+    @Test
+    void aProfileRegisteredByALoginIsFoundBackByThatLogin() {
+        Customer ada = service.register("Ada Lovelace", "ada@example.com", "ada-sub");
+
+        assertThat(service.getBySubject("ada-sub")).isSameAs(ada);
+        assertThat(service.findCustomerId("ada-sub")).contains(ada.id());
+        assertThat(service.findCustomerId("someone-else")).isEmpty();
+    }
+
+    @Test
+    void oneLoginCanHaveOnlyOneProfile() {
+        service.register("Ada Lovelace", "ada@example.com", "ada-sub");
+
+        assertThatThrownBy(() -> service.register("Ada Again", "ada2@example.com", "ada-sub"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("login");
+    }
+
+    @Test
+    void aLoginWithoutAProfileGetsNotFoundForMe() {
+        assertThatThrownBy(() -> service.getBySubject("nobody-sub"))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessageContaining("me");
+    }
+
+    @Test
+    void profilesWithoutALoginDoNotCollideWithEachOther() {
+        service.register("Staff Created One", "one@example.com");
+        service.register("Staff Created Two", "two@example.com");
+
+        assertThat(service.list()).hasSize(2);
+    }
+
     @Test
     void getUnknownCustomerThrowsNotFound() {
         UUID unknown = UUID.randomUUID();

@@ -26,16 +26,17 @@ import dev.harbour.bank.transfers.domain.TransferResult;
 import dev.harbour.bank.transfers.domain.TransferStatus;
 import java.time.Instant;
 import java.util.UUID;
+import dev.harbour.bank.support.ControllerTest;
+import dev.harbour.bank.support.ControllerTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-@WebMvcTest(TransferController.class)
-class TransferControllerTest {
+@ControllerTest(TransferController.class)
+class TransferControllerTest extends ControllerTestSupport {
 
     private final UUID from = UUID.randomUUID();
     private final UUID to = UUID.randomUUID();
@@ -61,6 +62,7 @@ class TransferControllerTest {
     private Transfer stored() {
         return new Transfer(
                 UUID.randomUUID(),
+                SUBJECT,
                 "key-1",
                 "hash",
                 from,

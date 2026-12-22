@@ -2,6 +2,7 @@ package dev.harbour.bank.accounts.api;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -23,4 +24,7 @@ public interface AccountDirectory {
      * @throws dev.harbour.bank.shared.error.BusinessRuleException if an account is not ACTIVE
      */
     List<AccountView> lockForPosting(Collection<UUID> accountIds);
+
+    /** The id of the customer who owns the account, or empty if there is no such account. */
+    Optional<UUID> findOwner(UUID accountId);
 }

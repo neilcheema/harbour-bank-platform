@@ -21,7 +21,7 @@ import org.springframework.stereotype.Repository;
 public class JdbcTransferRepository implements TransferRepository {
 
     private static final String COLUMNS = """
-            id, idempotency_key, request_hash, from_account_id, to_account_id, amount, currency,
+            id, requested_by, idempotency_key, request_hash, from_account_id, to_account_id, amount, currency,
             description, entry_id, status, created_at""";
 
     private final JdbcClient jdbc;
@@ -31,18 +31,19 @@ public class JdbcTransferRepository implements TransferRepository {
     }
 
     /**
-     * "on conflict (idempotency_key) do nothing" is the heart of the idempotency guarantee. If a
+     * "on conflict (requested_by, idempotency_key) do nothing" is the heart of the idempotency guarantee. If a
      * concurrent transaction holds the same key uncommitted, this statement blocks until it commits
      * (then reports 0 rows) or rolls back (then inserts). Either way exactly one transfer exists per key.
      */
     @Override
     public boolean insertIfKeyAbsent(Transfer t) {
         int rows = jdbc.sql("""
-                        insert into transfers (id, idempotency_key, request_hash, from_account_id, to_account_id,
+                        insert into transfers (id, requested_by, idempotency_key, request_hash, from_account_id, to_account_id,
                                                amount, currency, description, entry_id, status, created_at)
-                        values (:id, :key, :hash, :from, :to, :amount, :currency, :description, :entryId, :status, :createdAt)
-                        on conflict (idempotency_key) do nothing""")
+                        values (:id, :requestedBy, :key, :hash, :from, :to, :amount, :currency, :description, :entryId, :status, :createdAt)
+                        on conflict (requested_by, idempotency_key) do nothing""")
                 .param("id", t.id())
+                .param("requestedBy", t.requestedBy())
                 .param("key", t.idempotencyKey())
                 .param("hash", t.requestHash())
                 .param("from", t.fromAccountId())
@@ -58,8 +59,10 @@ public class JdbcTransferRepository implements TransferRepository {
     }
 
     @Override
-    public Optional<Transfer> findByIdempotencyKey(String key) {
-        return jdbc.sql("select " + COLUMNS + " from transfers where idempotency_key = :key")
+    public Optional<Transfer> findByIdempotencyKey(String requestedBy, String key) {
+        return jdbc.sql("select " + COLUMNS
+                        + " from transfers where requested_by = :requestedBy and idempotency_key = :key")
+                .param("requestedBy", requestedBy)
                 .param("key", key)
                 .query(JdbcTransferRepository::map)
                 .optional();
@@ -77,6 +80,7 @@ public class JdbcTransferRepository implements TransferRepository {
         Instant createdAt = rs.getObject("created_at", OffsetDateTime.class).toInstant();
         return new Transfer(
                 rs.getObject("id", UUID.class),
+                rs.getString("requested_by"),
                 rs.getString("idempotency_key"),
                 rs.getString("request_hash"),
                 rs.getObject("from_account_id", UUID.class),

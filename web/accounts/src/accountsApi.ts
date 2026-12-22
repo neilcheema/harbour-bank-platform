@@ -18,8 +18,9 @@ export interface TransactionQuery {
 
 export const accountsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    listAccounts: build.query<Account[], string>({
-      query: (customerId) => ({ url: '/accounts', params: { customerId } }),
+    // The API returns the signed-in customer's own accounts; the client no longer says whose.
+    listAccounts: build.query<Account[], void>({
+      query: () => '/accounts',
       providesTags: ['Account'],
     }),
     getAccount: build.query<Account, string>({

@@ -24,3 +24,21 @@ management:
     health:
       probes:
         enabled: true
+
+harbour:
+  security:
+    jwt:
+      # Keycloak from docker-compose.yml. The issuer must match the "iss" claim exactly.
+      issuer: http://localhost:8180/realms/harbour
+      jwk-set-uri: http://localhost:8180/realms/harbour/protocol/openid-connect/certs
+      audience: harbour-api
+    cors:
+      allowed-origins: http://localhost:3000,http://localhost:4200
+    rate-limit:
+      # Per signed-in user: a burst of "capacity", refilled evenly over "period".
+      transfers:
+        capacity: 10
+        period: 1m
+      movements:
+        capacity: 30
+        period: 1m

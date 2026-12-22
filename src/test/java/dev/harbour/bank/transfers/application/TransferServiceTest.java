@@ -36,6 +36,8 @@ import org.junit.jupiter.api.Test;
  */
 class TransferServiceTest {
 
+    private static final String ALICE = "alice-sub";
+
     private final Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
     private final UUID customer = UUID.randomUUID();
     private final CustomerDirectory customers = id -> Optional.of(new CustomerView(id, true));
@@ -61,7 +63,7 @@ class TransferServiceTest {
     }
 
     private TransferRequest request(String key, Account from, Account to, String amount) {
-        return new TransferRequest(key, from.id(), to.id(), Money.of(amount, from.currency().getCurrencyCode()), "Test");
+        return new TransferRequest(ALICE, key, from.id(), to.id(), Money.of(amount, from.currency().getCurrencyCode()), "Test");
     }
 
     private Money balance(Account a) {
@@ -110,6 +112,24 @@ class TransferServiceTest {
         assertThat(again.transfer().id()).isEqualTo(first.transfer().id());
         assertThat(balance(alice)).isEqualTo(Money.cad("60.00"));
         assertThat(balance(bob)).isEqualTo(Money.cad("40.00"));
+    }
+
+    // Week 5: keys are scoped to the caller. Two users who pick the same key are not in conflict, and
+    // one cannot replay the other's key to read their transfer.
+    @Test
+    void theSameKeyFromAnotherCallerIsANewTransferNotAReplay() {
+        Account alice = openCad("100.00");
+        Account bob = openCad("100.00");
+        Account carol = openCad("0");
+
+        TransferResult first = service.transfer(request("k1", alice, carol, "10.00"));
+        TransferResult second = service.transfer(
+                new TransferRequest("bob-sub", "k1", bob.id(), carol.id(), Money.cad("10.00"), "Test"));
+
+        assertThat(first.replayed()).isFalse();
+        assertThat(second.replayed()).isFalse();
+        assertThat(second.transfer().id()).isNotEqualTo(first.transfer().id());
+        assertThat(balance(carol)).isEqualTo(Money.cad("20.00"));
     }
 
     @Test
@@ -195,7 +215,7 @@ class TransferServiceTest {
         UUID ghost = UUID.randomUUID();
 
         assertThatThrownBy(() -> service.transfer(
-                        new TransferRequest("k1", alice.id(), ghost, Money.cad("1.00"), null)))
+                        new TransferRequest(ALICE, "k1", alice.id(), ghost, Money.cad("1.00"), null)))
                 .isInstanceOf(NotFoundException.class)
                 .hasMessageContaining(ghost.toString());
     }
@@ -212,7 +232,7 @@ class TransferServiceTest {
                 .hasMessageContaining("USD");
         // A USD transfer between two CAD accounts.
         assertThatThrownBy(() -> service.transfer(
-                        new TransferRequest("k2", cad.id(), otherCad.id(), Money.usd("1.00"), null)))
+                        new TransferRequest(ALICE, "k2", cad.id(), otherCad.id(), Money.usd("1.00"), null)))
                 .isInstanceOf(BusinessRuleException.class);
 
         assertThat(balance(cad)).isEqualTo(Money.cad("50.00"));

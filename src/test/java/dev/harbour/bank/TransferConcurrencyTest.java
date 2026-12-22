@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.jayway.jsonpath.JsonPath;
 import dev.harbour.bank.ledger.domain.LedgerRepository;
 import dev.harbour.bank.support.BankFixture;
+import dev.harbour.bank.support.FullStackTest;
 import dev.harbour.bank.support.PostgresTestSupport;
 import dev.harbour.bank.shared.money.Money;
 import java.math.BigDecimal;
@@ -23,8 +24,6 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -40,8 +39,7 @@ import org.springframework.test.web.servlet.MvcResult;
  * <p>At most 10 threads: Hikari's default pool holds 10 connections, and each request needs exactly one
  * (the JPA and JDBC code of one request share its transaction), so no request ever waits for a second one.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
+@FullStackTest
 class TransferConcurrencyTest extends PostgresTestSupport {
 
     private static final Currency CAD = Currency.getInstance("CAD");

@@ -7,14 +7,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import dev.harbour.bank.support.BankFixture;
+import dev.harbour.bank.support.FullStackTest;
 import dev.harbour.bank.support.PostgresTestSupport;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -24,8 +23,7 @@ import org.springframework.test.web.servlet.MvcResult;
  * of the idempotency key, the journal entry and the balances are all visible in the tables afterwards.
  * (Parallel requests are in {@code TransferConcurrencyTest}.)
  */
-@SpringBootTest
-@AutoConfigureMockMvc
+@FullStackTest
 class TransferEndToEndTest extends PostgresTestSupport {
 
     @Autowired
@@ -73,15 +71,15 @@ class TransferEndToEndTest extends PostgresTestSupport {
                 .isEqualTo(entryId);
 
         // Both customers see it in their history, with the right direction.
-        mvc.perform(get("/api/v1/accounts/{id}/transactions", alice))
+        mvc.perform(get("/api/v1/accounts/{id}/transactions", alice).with(bank.asOwnerOf(alice)))
                 .andExpect(jsonPath("$.items[0].direction").value("DEBIT"))
                 .andExpect(jsonPath("$.items[0].description").value("Test transfer"))
                 .andExpect(jsonPath("$.items[0].balanceAfter").value(60.0));
-        mvc.perform(get("/api/v1/accounts/{id}/transactions", bob))
+        mvc.perform(get("/api/v1/accounts/{id}/transactions", bob).with(bank.asOwnerOf(bob)))
                 .andExpect(jsonPath("$.items[0].direction").value("CREDIT"))
                 .andExpect(jsonPath("$.items[0].balanceAfter").value(40.0));
 
-        mvc.perform(get("/api/v1/transfers/{id}", transferId))
+        mvc.perform(get("/api/v1/transfers/{id}", transferId).with(bank.asOwnerOf(alice)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
     }
@@ -170,6 +168,7 @@ class TransferEndToEndTest extends PostgresTestSupport {
         UUID bob = bank.accountWith("0");
 
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/transfers")
+                        .with(bank.asOwnerOf(alice))
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("""
                                 {"fromAccountId": "%s", "toAccountId": "%s", "amount": 5, "currency": "CAD"}"""

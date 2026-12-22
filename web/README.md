@@ -6,16 +6,19 @@ React micro-frontends for the Harbour banking API (see `docs/adr/ADR-014-react-m
 |---|---|---|
 | `shell` | 3000 | Host: layout, router, Redux store, error boundaries |
 | `accounts` | 3001 | Remote: account list, balances, transaction history, deposits |
-| `shared` | n/a | Types, RTK Query `baseApi`, formatting helpers |
+| `shared` | n/a | Types, RTK Query `baseApi`, sign-in (`auth.ts`), formatting helpers |
 
 ## Run
 
-1. Start the API on port 8080 (`./mvnw spring-boot:run -Dspring-boot.run.profiles=local`, with PostgreSQL available).
-2. Create a customer and an account with the API, for example `POST /api/v1/customers`, then `POST /api/v1/accounts`.
+1. Start PostgreSQL and Keycloak: `docker compose up -d` (from the repository root). Keycloak is at http://localhost:8180 and imports the `harbour` realm on first start.
+2. Start the API on port 8080: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local`.
 3. `cd web && npm install && npm run dev`
-4. Open http://localhost:3000, paste the customer id on the Home page, then open Accounts.
+4. Open http://localhost:3000 and choose **Sign in**. You sign in on Keycloak's page as `alice` / `alice-dev-only` (or `bob` / `bob-dev-only`); the browser then returns to the portal.
+5. On the first sign-in the portal asks for your name and email and creates your customer profile. Then open Accounts. New accounts can be opened with the API (`POST /api/v1/accounts`, using a token from `docs/security.md`).
 
-Other commands: `npm run typecheck`, `npm run build`. The Accounts remote also runs alone at http://localhost:3001/?customerId=<uuid>.
+How sign-in works: `web/shared/src/auth.ts` (Keycloak, authorization code flow with PKCE, tokens in memory only) and `baseApi.ts` (adds `Authorization: Bearer ...` to every API call). The `auditor` and `admin` users can sign in but the portal is for customers; they use the API.
+
+Other commands: `npm run typecheck`, `npm run build`. The Accounts remote also runs alone at http://localhost:3001/ (it signs in through Keycloak too).
 
 ## Things to try (learning exercises)
 

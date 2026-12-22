@@ -14,16 +14,23 @@ import java.util.UUID;
  * What the caller asked for, validated. The checks here need no database, so a bad request is rejected
  * before the service takes any lock.
  *
+ * @param requestedBy the authenticated caller (JWT subject). Idempotency keys are scoped to the caller:
+ *     two users may use the same key, and nobody can replay someone else's key to read their transfer.
+ *     It is deliberately not part of {@link #fingerprint()}: the fingerprint describes the request, the
+ *     scope describes who is allowed to repeat it.
  * @param idempotencyKey chosen by the client, one per intended transfer; sending it again means "this
  *     is the same request, not a new one"
  */
 public record TransferRequest(
-        String idempotencyKey, UUID fromAccountId, UUID toAccountId, Money amount, String description) {
+        String requestedBy, String idempotencyKey, UUID fromAccountId, UUID toAccountId, Money amount, String description) {
 
     static final int MAX_KEY_LENGTH = 100;
     static final int MAX_DESCRIPTION_LENGTH = 200;
 
     public TransferRequest {
+        if (requestedBy == null || requestedBy.isBlank()) {
+            throw new IllegalArgumentException("requestedBy is required");
+        }
         Objects.requireNonNull(fromAccountId, "fromAccountId");
         Objects.requireNonNull(toAccountId, "toAccountId");
         Objects.requireNonNull(amount, "amount");

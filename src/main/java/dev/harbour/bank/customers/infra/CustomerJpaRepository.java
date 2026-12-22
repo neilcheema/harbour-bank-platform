@@ -15,5 +15,7 @@ interface CustomerJpaRepository extends JpaRepository<Customer, UUID> {
 
     Optional<Customer> findByEmail(String email);
 
+    Optional<Customer> findByAuthSubject(String authSubject);
+
     List<Customer> findAllByOrderByCreatedAtAscIdAsc();
 }

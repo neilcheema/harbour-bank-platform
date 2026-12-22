@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import { getAccessToken } from './auth';
 
 /**
  * The one RTK Query API for the whole portal. The shell puts its reducer and middleware in the
@@ -8,7 +9,15 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
  */
 export const baseApi = createApi({
   reducerPath: 'api',
-  baseQuery: fetchBaseQuery({ baseUrl: '/api/v1' }),
-  tagTypes: ['Account', 'Balance', 'Transactions'],
+  baseQuery: fetchBaseQuery({
+    baseUrl: '/api/v1',
+    // Every request carries the signed-in user's access token. The API validates it on every call.
+    prepareHeaders: async (headers) => {
+      const token = await getAccessToken();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return headers;
+    },
+  }),
+  tagTypes: ['Account', 'Balance', 'Transactions', 'Profile'],
   endpoints: () => ({}),
 });

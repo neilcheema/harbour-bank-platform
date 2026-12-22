@@ -20,10 +20,11 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import dev.harbour.bank.support.ControllerTest;
+import dev.harbour.bank.support.ControllerTestSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -32,8 +33,8 @@ import org.springframework.test.web.servlet.MockMvc;
  * Web-layer slice test: only controllers and the exception handler are loaded, and the service is
  * replaced by a Mockito mock. No database and no Docker needed.
  */
-@WebMvcTest(CustomerController.class)
-class CustomerControllerTest {
+@ControllerTest(CustomerController.class)
+class CustomerControllerTest extends ControllerTestSupport {
 
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
 
@@ -46,7 +47,7 @@ class CustomerControllerTest {
     @Test
     void registerReturns201WithLocationHeader() throws Exception {
         Customer customer = Customer.register("Ada Lovelace", "ada@example.com", CLOCK);
-        given(service.register("Ada Lovelace", "ada@example.com")).willReturn(customer);
+        given(service.register("Ada Lovelace", "ada@example.com", SUBJECT)).willReturn(customer);
 
         mvc.perform(post("/api/v1/customers")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -75,7 +76,7 @@ class CustomerControllerTest {
 
     @Test
     void duplicateEmailReturns409() throws Exception {
-        given(service.register("Ada Lovelace", "ada@example.com"))
+        given(service.register("Ada Lovelace", "ada@example.com", SUBJECT))
                 .willThrow(new ConflictException("A customer with this email already exists"));
 
         mvc.perform(post("/api/v1/customers")
@@ -89,7 +90,7 @@ class CustomerControllerTest {
 
     @Test
     void databaseConstraintViolationReturns409WithoutLeakingDatabaseDetails() throws Exception {
-        given(service.register("Ada Lovelace", "ada@example.com"))
+        given(service.register("Ada Lovelace", "ada@example.com", SUBJECT))
                 .willThrow(new DataIntegrityViolationException(
                         "duplicate key value violates unique constraint \"uq_customers_email\""));
 

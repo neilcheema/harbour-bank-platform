@@ -52,3 +52,6 @@ Rejected: optimistic locking alone (`@Version` on `Account`). It detects a clash
 - **No authorization.** Anyone can move money from any account until Week 5.
 - **Reversals** still have no HTTP endpoint (Week 5 decides who may reverse).
 - Row locks are held for the whole request, including the ledger writes. That is intended; keep the transaction short and never call another service inside it.
+
+---
+*Update (Week 5): idempotency keys are now scoped to the caller. The unique key is `(requested_by, idempotency_key)`, so users cannot collide with, or replay, each other's keys. See ADR-016 decision 5. Also in Week 5: transfers are authorised, and money may only leave an account the caller owns.*

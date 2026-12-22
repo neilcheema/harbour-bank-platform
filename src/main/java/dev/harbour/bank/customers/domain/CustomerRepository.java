@@ -16,5 +16,7 @@ public interface CustomerRepository {
 
     Optional<Customer> findByEmail(String email);
 
+    Optional<Customer> findByAuthSubject(String authSubject);
+
     List<Customer> findAll();
 }

@@ -45,6 +45,10 @@ public class Customer {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** The login (JWT "sub" claim) this profile belongs to; null if created by staff for someone without one. */
+    @Column(name = "auth_subject", length = 100)
+    private String authSubject;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private CustomerStatus status;
@@ -52,16 +56,23 @@ public class Customer {
     /** For JPA only. */
     protected Customer() {}
 
-    private Customer(UUID id, String fullName, String email, Instant createdAt, CustomerStatus status) {
+    private Customer(
+            UUID id, String fullName, String email, Instant createdAt, CustomerStatus status, String authSubject) {
         this.id = id;
+        this.authSubject = authSubject;
         this.fullName = fullName;
         this.email = email;
         this.createdAt = createdAt;
         this.status = status;
     }
 
-    /** Registers a new, active customer. Emails are stored trimmed and lower-case. */
+    /** Registers a new, active customer with no login attached. Emails are stored trimmed and lower-case. */
     public static Customer register(String fullName, String email, Clock clock) {
+        return register(fullName, email, null, clock);
+    }
+
+    /** Registers a new, active customer owned by the given login ({@code authSubject}, may be null). */
+    public static Customer register(String fullName, String email, String authSubject, Clock clock) {
         Objects.requireNonNull(fullName, "fullName");
         Objects.requireNonNull(email, "email");
         Objects.requireNonNull(clock, "clock");
@@ -72,7 +83,8 @@ public class Customer {
                 // PostgreSQL stores microseconds; truncating here keeps the in-memory value identical
                 // to what we read back later.
                 clock.instant().truncatedTo(ChronoUnit.MICROS),
-                CustomerStatus.ACTIVE);
+                CustomerStatus.ACTIVE,
+                authSubject);
     }
 
     public UUID id() {
@@ -89,6 +101,10 @@ public class Customer {
 
     public Instant createdAt() {
         return createdAt;
+    }
+
+    public String authSubject() {
+        return authSubject;
     }
 
     public CustomerStatus status() {

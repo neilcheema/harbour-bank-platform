@@ -7,7 +7,8 @@ import java.util.UUID;
 public interface TransferRepository {
 
     /**
-     * Records the transfer unless a transfer with the same idempotency key exists. Returns true if this
+     * Records the transfer unless this caller has already used the same idempotency key (keys are unique per
+     * {@code requestedBy}, not globally). Returns true if this
      * call inserted it, false if the key was already taken.
      *
      * <p>If another transaction is inserting the same key right now and has not committed, this call
@@ -16,7 +17,7 @@ public interface TransferRepository {
      */
     boolean insertIfKeyAbsent(Transfer transfer);
 
-    Optional<Transfer> findByIdempotencyKey(String key);
+    Optional<Transfer> findByIdempotencyKey(String requestedBy, String key);
 
     Optional<Transfer> findById(UUID id);
 }

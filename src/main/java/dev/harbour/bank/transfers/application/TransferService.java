@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <ol>
  *   <li><b>Claim the idempotency key</b> (insert the transfer row). Only one transaction can ever hold a
- *       given key. If the key is already taken, return the stored transfer (or refuse if the request
+ *       given (caller, key) pair. If the key is already taken, return the stored transfer (or refuse if the request
  *       differs) and stop: nothing else runs, no locks are taken.
  *   <li><b>Lock both accounts</b>, in a fixed order, and check they are ACTIVE.
  *   <li><b>Check the currency</b>, then <b>post one balanced journal entry</b>. The ledger's constraints
@@ -63,6 +63,7 @@ public class TransferService {
                 clock);
         Transfer candidate = new Transfer(
                 UUID.randomUUID(),
+                request.requestedBy(),
                 request.idempotencyKey(),
                 request.fingerprint(),
                 request.fromAccountId(),
@@ -98,7 +99,7 @@ public class TransferService {
     }
 
     private TransferResult replay(TransferRequest request) {
-        Transfer existing = transfers.findByIdempotencyKey(request.idempotencyKey())
+        Transfer existing = transfers.findByIdempotencyKey(request.requestedBy(), request.idempotencyKey())
                 .orElseThrow(() -> new IllegalStateException(
                         "Idempotency key is taken but its transfer is not visible: " + request.idempotencyKey()));
         if (!existing.matches(request)) {

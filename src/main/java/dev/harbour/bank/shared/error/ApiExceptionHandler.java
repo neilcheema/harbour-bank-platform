@@ -26,7 +26,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
-    public ProblemDetail handleApiException(ApiException ex) {
+    public ResponseEntity<ProblemDetail> handleApiException(ApiException ex) {
         // Pattern-matching switch (Java 21) over a sealed hierarchy: no default branch needed,
         // and the compiler rejects the code if a subclass is ever left out.
         HttpStatus status = switch (ex) {
@@ -34,10 +34,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case ConflictException e -> HttpStatus.CONFLICT;
             case BusinessRuleException e -> HttpStatus.UNPROCESSABLE_ENTITY;
             case InvalidRequestException e -> HttpStatus.BAD_REQUEST;
+            case RateLimitedException e -> HttpStatus.TOO_MANY_REQUESTS;
         };
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, ex.getMessage());
         problem.setTitle(status.getReasonPhrase());
-        return problem;
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(status);
+        if (ex instanceof RateLimitedException limited) {
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(limited.retryAfterSeconds()));
+        }
+        return response.body(problem);
     }
 
     /**

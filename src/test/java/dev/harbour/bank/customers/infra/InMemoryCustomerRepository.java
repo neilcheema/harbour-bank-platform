@@ -34,6 +34,13 @@ public class InMemoryCustomerRepository implements CustomerRepository {
     }
 
     @Override
+    public Optional<Customer> findByAuthSubject(String authSubject) {
+        return store.values().stream()
+                .filter(c -> authSubject.equals(c.authSubject()))
+                .findFirst();
+    }
+
+    @Override
     public List<Customer> findAll() {
         return store.values().stream()
                 .sorted(Comparator.comparing(Customer::createdAt).thenComparing(Customer::id))

@@ -1,5 +1,5 @@
 # Local infrastructure. Dev-only credentials; never reuse them anywhere real.
-# Kafka, Keycloak, Prometheus and Grafana are added in later weeks.
+# Keycloak arrived in Week 5. Kafka, Prometheus and Grafana are added in later weeks.
 services:
   postgres:
     image: postgres:16-alpine
@@ -17,6 +17,24 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Identity provider (Week 5). The API never sees a password: Keycloak signs users in and issues the
+  # JWTs that the API validates. The realm (roles, the two clients, four synthetic dev users) is
+  # imported from docker/keycloak/harbour-realm.json on first start. start-dev keeps data in the
+  # container, so `docker compose down` resets Keycloak to the file.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: harbour-keycloak
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-dev-only
+      JAVA_OPTS_KC_HEAP: "-Xms256m -Xmx768m"
+    ports:
+      - "127.0.0.1:8180:8080" # http://localhost:8180, loopback only
+    volumes:
+      - ./docker/keycloak/harbour-realm.json:/opt/keycloak/data/import/harbour-realm.json:ro
+    mem_limit: 1g
 
 volumes:
   harbour-pgdata:

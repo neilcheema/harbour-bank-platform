@@ -31,6 +31,14 @@ export interface Transaction {
   balanceAfter: number;
 }
 
+export interface CustomerProfile {
+  id: string;
+  fullName: string;
+  email: string;
+  status: string;
+  createdAt: string;
+}
+
 export interface PageResult<T> {
   items: T[];
   page: number;

@@ -43,10 +43,24 @@ class HarbourBankApplicationTests extends PostgresTestSupport {
         Integer applied = jdbc.queryForObject(
                 "select count(*) from flyway_schema_history where version = '3' and success", Integer.class);
         assertThat(applied).isEqualTo(1);
-        // The unique key that makes retries safe is part of the schema.
+        // The unique key that makes retries safe is part of the schema. Since V4 it is per caller, and the
+        // old global key is gone.
         Integer uniqueKey = jdbc.queryForObject(
-                "select count(*) from pg_constraint where conname = 'uq_transfers_idempotency_key'", Integer.class);
+                "select count(*) from pg_constraint where conname = 'uq_transfers_requester_key'", Integer.class);
         assertThat(uniqueKey).isEqualTo(1);
+        Integer globalKey = jdbc.queryForObject(
+                "select count(*) from pg_constraint where conname = 'uq_transfers_idempotency_key'", Integer.class);
+        assertThat(globalKey).isEqualTo(0);
+    }
+
+    @Test
+    void flywayAppliedTheSecurityMigration() {
+        Integer applied = jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version = '4' and success", Integer.class);
+        assertThat(applied).isEqualTo(1);
+        Integer auditTable = jdbc.queryForObject(
+                "select count(*) from information_schema.tables where table_name = 'audit_events'", Integer.class);
+        assertThat(auditTable).isEqualTo(1);
     }
 
     @Test

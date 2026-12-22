@@ -27,8 +27,13 @@ class JdbcTransferRepositoryTest extends PostgresTestSupport {
     JdbcTemplate jdbc;
 
     private Transfer transfer(String key, String amount) {
+        return transfer("alice-sub", key, amount);
+    }
+
+    private Transfer transfer(String requestedBy, String key, String amount) {
         return new Transfer(
                 UUID.randomUUID(),
+                requestedBy,
                 key,
                 "a".repeat(64),
                 UUID.randomUUID(),
@@ -50,7 +55,7 @@ class JdbcTransferRepositoryTest extends PostgresTestSupport {
 
         assertThat(repository.insertIfKeyAbsent(t)).isTrue();
 
-        assertThat(repository.findByIdempotencyKey(t.idempotencyKey())).contains(t);
+        assertThat(repository.findByIdempotencyKey("alice-sub", t.idempotencyKey())).contains(t);
         assertThat(repository.findById(t.id())).contains(t);
     }
 
@@ -63,13 +68,35 @@ class JdbcTransferRepositoryTest extends PostgresTestSupport {
         assertThat(repository.insertIfKeyAbsent(first)).isTrue();
         assertThat(repository.insertIfKeyAbsent(second)).isFalse();
 
-        assertThat(repository.findByIdempotencyKey(key)).contains(first);
+        assertThat(repository.findByIdempotencyKey("alice-sub", key)).contains(first);
         assertThat(repository.findById(second.id())).isEmpty();
+    }
+
+    // Week 5: keys belong to the caller who sent them.
+    @Test
+    void theSameKeyFromTwoCallersIsTwoDifferentTransfers() {
+        String key = newKey();
+        Transfer alices = transfer("alice-sub", key, "10.00");
+        Transfer bobs = transfer("bob-sub", key, "20.00");
+
+        assertThat(repository.insertIfKeyAbsent(alices)).isTrue();
+        assertThat(repository.insertIfKeyAbsent(bobs)).isTrue();
+
+        assertThat(repository.findByIdempotencyKey("alice-sub", key)).contains(alices);
+        assertThat(repository.findByIdempotencyKey("bob-sub", key)).contains(bobs);
+    }
+
+    @Test
+    void aCallerCannotLookUpAnotherCallersKey() {
+        String key = newKey();
+        repository.insertIfKeyAbsent(transfer("alice-sub", key, "10.00"));
+
+        assertThat(repository.findByIdempotencyKey("mallory-sub", key)).isEmpty();
     }
 
     @Test
     void unknownKeyAndIdAreEmpty() {
-        assertThat(repository.findByIdempotencyKey(newKey())).isEmpty();
+        assertThat(repository.findByIdempotencyKey("alice-sub", newKey())).isEmpty();
         assertThat(repository.findById(UUID.randomUUID())).isEmpty();
     }
 
@@ -78,9 +105,9 @@ class JdbcTransferRepositoryTest extends PostgresTestSupport {
         UUID account = UUID.randomUUID();
 
         assertThatThrownBy(() -> jdbc.update("""
-                        insert into transfers (id, idempotency_key, request_hash, from_account_id, to_account_id,
-                                               amount, currency, entry_id, status, created_at)
-                        values (?, ?, ?, ?, ?, 5, 'CAD', ?, 'COMPLETED', now())""",
+                        insert into transfers (id, requested_by, idempotency_key, request_hash, from_account_id,
+                                               to_account_id, amount, currency, entry_id, status, created_at)
+                        values (?, 'alice-sub', ?, ?, ?, ?, 5, 'CAD', ?, 'COMPLETED', now())""",
                         UUID.randomUUID(), newKey(), "b".repeat(64), account, account, UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_transfers_distinct");
@@ -104,9 +131,9 @@ class JdbcTransferRepositoryTest extends PostgresTestSupport {
 
     private void insertRaw(int amount, String status) {
         jdbc.update("""
-                        insert into transfers (id, idempotency_key, request_hash, from_account_id, to_account_id,
-                                               amount, currency, entry_id, status, created_at)
-                        values (?, ?, ?, ?, ?, ?, 'CAD', ?, ?, now())""",
+                        insert into transfers (id, requested_by, idempotency_key, request_hash, from_account_id,
+                                               to_account_id, amount, currency, entry_id, status, created_at)
+                        values (?, 'alice-sub', ?, ?, ?, ?, ?, 'CAD', ?, ?, now())""",
                 UUID.randomUUID(), newKey(), "c".repeat(64), UUID.randomUUID(), UUID.randomUUID(), amount,
                 UUID.randomUUID(), status);
     }

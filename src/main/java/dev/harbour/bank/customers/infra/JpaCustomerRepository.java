@@ -36,6 +36,11 @@ public class JpaCustomerRepository implements CustomerRepository {
     }
 
     @Override
+    public Optional<Customer> findByAuthSubject(String authSubject) {
+        return jpa.findByAuthSubject(authSubject);
+    }
+
+    @Override
     public List<Customer> findAll() {
         return jpa.findAllByOrderByCreatedAtAscIdAsc();
     }

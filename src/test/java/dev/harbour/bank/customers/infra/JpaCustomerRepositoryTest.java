@@ -41,6 +41,40 @@ class JpaCustomerRepositoryTest extends PostgresTestSupport {
     @Autowired
     JdbcTemplate jdbc;
 
+    // ---- Week 5: the link between a profile and a login
+
+    @Test
+    void findsACustomerByTheLoginItIsLinkedTo() {
+        String subject = "sub-" + UUID.randomUUID();
+        Customer saved = repository.save(Customer.register("Ada Lovelace", "link-" + UUID.randomUUID() + "@example.com", subject, CLOCK));
+        em.flush();
+        em.clear();
+
+        assertThat(repository.findByAuthSubject(subject).orElseThrow().id()).isEqualTo(saved.id());
+        assertThat(repository.findByAuthSubject("other-" + UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    void theDatabaseAllowsOnlyOneProfilePerLogin() {
+        String subject = "sub-" + UUID.randomUUID();
+        repository.save(Customer.register("First", "first-" + UUID.randomUUID() + "@example.com", subject, CLOCK));
+        em.flush();
+
+        assertThatThrownBy(() -> {
+                    repository.save(Customer.register("Second", "second-" + UUID.randomUUID() + "@example.com", subject, CLOCK));
+                    em.flush();
+                })
+                .hasMessageContaining("uq_customers_auth_subject");
+    }
+
+    @Test
+    void manyProfilesMayHaveNoLogin() {
+        repository.save(Customer.register("A", "nl-a-" + UUID.randomUUID() + "@example.com", CLOCK));
+        repository.save(Customer.register("B", "nl-b-" + UUID.randomUUID() + "@example.com", CLOCK));
+
+        em.flush(); // two NULLs do not violate the UNIQUE constraint
+    }
+
     @Test
     void savesAndReadsBackEveryField() {
         Customer saved = repository.save(Customer.register("Ada Lovelace", "ada@example.com", CLOCK));

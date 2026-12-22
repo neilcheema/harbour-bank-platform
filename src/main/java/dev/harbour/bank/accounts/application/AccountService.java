@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -169,6 +170,12 @@ public class AccountService implements AccountDirectory {
                     .formatted(account.accountNumber(), account.status()));
         }
         return account;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> findOwner(UUID accountId) {
+        return accounts.findById(accountId).map(Account::customerId);
     }
 
     /**

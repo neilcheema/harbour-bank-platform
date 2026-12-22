@@ -17,7 +17,7 @@ class TransferRequestTest {
     private final UUID to = UUID.randomUUID();
 
     private TransferRequest request(String key, UUID f, UUID t, Money amount, String description) {
-        return new TransferRequest(key, f, t, amount, description);
+        return new TransferRequest("alice-sub", key, f, t, amount, description);
     }
 
     @Test
@@ -56,6 +56,18 @@ class TransferRequestTest {
         assertThatThrownBy(() -> request("k", from, from, Money.cad("1"), null))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("same account");
+    }
+
+    @Test
+    void theCallerIsRequiredButIsNotPartOfTheFingerprint() {
+        TransferRequest alices = new TransferRequest("alice-sub", "k", from, to, Money.cad("10"), "x");
+        TransferRequest bobs = new TransferRequest("bob-sub", "k", from, to, Money.cad("10"), "x");
+
+        assertThat(alices.fingerprint()).isEqualTo(bobs.fingerprint());
+        assertThatThrownBy(() -> new TransferRequest(null, "k", from, to, Money.cad("10"), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TransferRequest("  ", "k", from, to, Money.cad("10"), null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

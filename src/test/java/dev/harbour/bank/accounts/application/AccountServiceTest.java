@@ -58,6 +58,14 @@ class AccountServiceTest {
     private final AccountService service = new AccountService(repository, directory, numbers, ledger, clock);
 
     @Test
+    void theDirectoryNamesTheOwnerOfAnAccount() {
+        Account account = service.open(activeCustomer, AccountType.SAVINGS, "CAD");
+
+        assertThat(service.findOwner(account.id())).contains(activeCustomer);
+        assertThat(service.findOwner(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
     void opensAnActiveAccountForAnActiveCustomer() {
         Account account = service.open(activeCustomer, AccountType.SAVINGS, "CAD");
 

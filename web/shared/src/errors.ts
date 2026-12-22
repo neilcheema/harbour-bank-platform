@@ -7,6 +7,7 @@ export function errorMessage(error: FetchBaseQueryError | SerializedError | unde
   if (!error) return '';
   if ('status' in error) {
     if (error.status === 'FETCH_ERROR') return 'Cannot reach the Harbour API. Is the backend running?';
+    if (error.status === 401) return 'Your session has ended. Please sign in again.';
     const problem = error.data as ProblemDetail | undefined;
     if (problem?.errors?.length) return problem.errors.map((e) => `${e.field}: ${e.message}`).join('; ');
     return problem?.detail ?? problem?.title ?? `Request failed (${String(error.status)})`;

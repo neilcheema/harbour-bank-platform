@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { NavLink, Route, Routes } from 'react-router-dom';
+import { currentUser, isAuthenticated, logout } from '@harbour/shared';
 import { RemoteBoundary } from './RemoteBoundary';
 import { Home } from './Home';
 
@@ -17,6 +18,11 @@ export function App() {
           </NavLink>
           <NavLink to="/accounts">Accounts</NavLink>
         </nav>
+        {isAuthenticated() && (
+          <button type="button" className="signout" onClick={() => void logout()}>
+            Sign out ({currentUser()?.username})
+          </button>
+        )}
       </header>
       <main>
         <Routes>

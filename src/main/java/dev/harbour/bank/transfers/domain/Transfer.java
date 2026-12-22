@@ -7,6 +7,7 @@ import java.util.UUID;
 /** A completed transfer, as stored and returned to clients. */
 public record Transfer(
         UUID id,
+        String requestedBy,
         String idempotencyKey,
         String requestHash,
         UUID fromAccountId,
