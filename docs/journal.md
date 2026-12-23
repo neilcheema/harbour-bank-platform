@@ -160,3 +160,38 @@ Hibernate prints the SQL in the local profile. Freezing an account shows a SELEC
   - Reminder for the AI workflow: the AI could not run Maven or the Spring and Testcontainers tests in its sandbox. It verified the SQL on a real PostgreSQL and the plain-Java rules with stubs, and I ran everything else. My run is what found the two test mistakes, so my job is to run it, read the failure and report it.
   - Thinking in interleavings: the code is small, and the difficulty is asking "what can happen between these two steps?"
 - Next: Week 5, security (JWT/OAuth2), which brings per-user idempotency keys, authorisation on accounts and transfers, and CORS for the React portal. Known limits to carry forward are in ADR-015: global keys, keys kept forever, idempotency for deposits and withdrawals, and the single cash-account row.
+
+## Week 5: Security (2026-12-22)
+
+**Goal:** Put real authentication and authorization in front of the API: who is calling, what they may do, whose data they may touch, and a record of what they did.
+
+**What I built**
+- The API now validates Keycloak access tokens (signature, issuer, expiry and an audience check for `harbour-api`). Keycloak runs in Docker Compose with a pre-loaded realm and four dev users: two customers, an auditor and an admin.
+- Three roles: CUSTOMER, AUDITOR, ADMIN. Role checks use `@PreAuthorize`, and the permission matrix is in `docs/security.md`.
+- Object-level authorization (OWASP API1, BOLA). A customer asking for someone else's account, transfer or profile gets a 404, the same answer as for an id that doesn't exist, so ids can't be probed.
+- A login is linked to a customer profile through the token `sub` (`GET /customers/me`).
+- Idempotency keys are now unique per caller, `UNIQUE (requested_by, idempotency_key)`. This closes the gap I noted in ADR-015, where two users could collide on the same key.
+- An append-only `audit_events` table, enforced by a database trigger, records every write attempt with SUCCESS, DENIED or FAILED.
+- A per-user token-bucket rate limiter returns 429 with `Retry-After`.
+- Also added: a CORS allow-list, security headers, a correlation id on every response and log line, and PII masking in logs.
+- The React portal got a minimal sign-in with keycloak-js (authorization code flow with PKCE, tokens kept in memory only).
+
+**What the tests caught**
+- A role check done with `@PreAuthorize` runs after Spring has bound and validated the request body. So an auditor posting a bad body to `/transfers` got a 400 listing our field names, not a 403. Three tests failed on it. The fix was to check the role in the filter chain, before the controller sees the request, and keep `@PreAuthorize` as a second lock. Lesson: authorization has to happen before validation, or error messages leak the API's shape.
+- One test-helper compile error from Java generics (`List<SimpleGrantedAuthority>` is not a `Collection<GrantedAuthority>`).
+- 317 tests pass, up from 189 in Week 4.
+
+**C# comparison**
+- `@PreAuthorize` is like `[Authorize(Roles = "...")]`, but it is a method-security check that runs after model binding. The filter chain is closer to ASP.NET middleware that runs earlier.
+- The resource-server setup is `AddJwtBearer` with `TokenValidationParameters`, including a custom audience validator.
+- `OwnershipGuard` is what I would write as a resource-based `IAuthorizationHandler` in .NET.
+- `MockMvc` with the `jwt()` post-processor is like injecting a `ClaimsPrincipal` in `WebApplicationFactory` tests.
+
+**Decisions and gaps**
+- I wrote a small in-memory rate limiter instead of using Bucket4j, because I couldn't confirm its coordinates against the Spring Boot BOM. It works per instance only; a shared limiter needs Redis or similar.
+- The audit row is written after the business transaction commits, so a crash in between could lose an audit row. The Week 6 outbox is the planned fix.
+- The Keycloak realm file is only imported on first start. After editing it, run `docker compose down` first.
+- `harbour-dev-cli` is a dev-only password-grant client for curl demos, and is not for production.
+- Everything is synthetic data in a fictional bank.
+
+**Next:** Week 6, the transactional outbox and Kafka events.
