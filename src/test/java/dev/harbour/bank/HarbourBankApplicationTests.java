@@ -13,7 +13,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * Smoke test: the application starts against a real PostgreSQL (Testcontainers), Flyway applies the
  * migrations, and Hibernate's schema validation accepts the mapping. Requires Docker.
  */
-@SpringBootTest
+// Kafka is switched off here (and in most tests): this test is about the database, and needs no broker.
+@SpringBootTest(properties = "harbour.events.enabled=false")
 class HarbourBankApplicationTests extends PostgresTestSupport {
 
     @Autowired
@@ -61,6 +62,24 @@ class HarbourBankApplicationTests extends PostgresTestSupport {
         Integer auditTable = jdbc.queryForObject(
                 "select count(*) from information_schema.tables where table_name = 'audit_events'", Integer.class);
         assertThat(auditTable).isEqualTo(1);
+    }
+
+    @Test
+    void flywayAppliedTheEventsMigration() {
+        Integer applied = jdbc.queryForObject(
+                "select count(*) from flyway_schema_history where version = '5' and success", Integer.class);
+        assertThat(applied).isEqualTo(1);
+        Integer tables = jdbc.queryForObject(
+                "select count(*) from information_schema.tables where table_name in ('outbox_events', 'processed_events', 'notifications')",
+                Integer.class);
+        assertThat(tables).isEqualTo(3);
+    }
+
+    @Test
+    void theOutboxHasAPartialIndexOnlyForUnpublishedRows() {
+        String definition = jdbc.queryForObject(
+                "select indexdef from pg_indexes where indexname = 'ix_outbox_events_unpublished'", String.class);
+        assertThat(definition).containsIgnoringCase("published_at IS NULL");
     }
 
     @Test

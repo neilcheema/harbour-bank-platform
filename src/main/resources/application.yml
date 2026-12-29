@@ -14,6 +14,27 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: localhost:9092 # the broker from docker-compose.yml
+    producer:
+      acks: all # the broker confirms only after the message is safely replicated
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true # a producer retry cannot create a duplicate inside Kafka
+        # Fail fast when the broker is away: the outbox relay just tries again on its next run.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      group-id: harbour-notifications
+      auto-offset-reset: earliest # a new consumer group starts from the beginning of the topic
+      enable-auto-commit: false # Spring commits the offset after the handler succeeds
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+      missing-topics-fatal: false
 
 management:
   endpoints:
@@ -42,3 +63,13 @@ harbour:
       movements:
         capacity: 30
         period: 1m
+
+  events:
+    # Everything that talks to Kafka (outbox relay, consumer, topic setup). Events are still written to the
+    # outbox table when this is false; they just wait there. Most tests turn it off.
+    enabled: true
+    low-balance-threshold: 100.00
+    relay:
+      poll-interval-ms: 1000
+      batch-size: 50
+      max-attempts: 20

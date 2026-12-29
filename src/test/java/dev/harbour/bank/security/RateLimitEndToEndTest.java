@@ -31,7 +31,8 @@ import org.springframework.test.web.servlet.MvcResult;
     "harbour.security.rate-limit.transfers.capacity=3",
     "harbour.security.rate-limit.transfers.period=1h",
     "harbour.security.rate-limit.movements.capacity=4",
-    "harbour.security.rate-limit.movements.period=1h"
+    "harbour.security.rate-limit.movements.period=1h",
+    "harbour.events.enabled=false"
 })
 class RateLimitEndToEndTest extends PostgresTestSupport {
 

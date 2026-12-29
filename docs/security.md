@@ -36,10 +36,13 @@ Roles are realm roles in Keycloak, read from the token's `realm_access.roles`. A
 | `POST /transfers` | from an account they own, to anyone's | no | no |
 | `GET /transfers/{id}` | if they own either side | any | any |
 | `GET /audit-events` | no | yes | yes |
+| `GET /notifications` | their own notifications only | no (403) | no (403) |
 | `GET /actuator/health` | open to everyone (for load balancers) | | |
 | everything else | closed | | |
 
 "Own only" means a record outside the caller's profile answers 404, the same as an id that does not exist.
+
+Notifications belong to a customer profile, so the endpoint is customer-only: staff have no notifications of their own and get 403. A signed-in customer with no profile yet gets an empty page, not an error. Account numbers inside notifications are masked (`****1234`), and a receiver never sees the sender's account number.
 
 Deliberate choices worth noticing: an admin cannot spend a customer's money (transfers need ownership of the source account); a customer can close but not freeze or reactivate an account (freezing is a bank decision); a transfer may go to any account (paying someone else is the point), so the destination is not an ownership check.
 

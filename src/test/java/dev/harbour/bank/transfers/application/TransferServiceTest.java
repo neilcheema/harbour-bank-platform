@@ -16,6 +16,10 @@ import dev.harbour.bank.ledger.infra.InMemoryLedgerRepository;
 import dev.harbour.bank.shared.error.BusinessRuleException;
 import dev.harbour.bank.shared.error.ConflictException;
 import dev.harbour.bank.shared.error.NotFoundException;
+import dev.harbour.bank.shared.events.DomainEvent;
+import dev.harbour.bank.shared.events.LowBalanceDetected;
+import dev.harbour.bank.shared.events.LowBalanceRule;
+import dev.harbour.bank.shared.events.TransferCompleted;
 import dev.harbour.bank.shared.money.Money;
 import dev.harbour.bank.transfers.domain.TransferRequest;
 import dev.harbour.bank.transfers.domain.TransferResult;
@@ -24,6 +28,8 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -48,7 +54,10 @@ class TransferServiceTest {
     private final AccountService accounts =
             new AccountService(new InMemoryAccountRepository(), customers, numbers, ledger, clock);
     private final InMemoryTransferRepository transferStore = new InMemoryTransferRepository();
-    private final TransferService service = new TransferService(transferStore, accounts, ledger, clock);
+    // Week 6: events are recorded through the outbox port. Here the "outbox" is just a list we can inspect.
+    private final List<DomainEvent> recorded = new ArrayList<>();
+    private final TransferService service = new TransferService(
+            transferStore, accounts, ledger, recorded::add, new LowBalanceRule(new BigDecimal("100.00")), clock);
 
     private Account openWith(String currency, String balance) {
         Account account = accounts.open(customer, AccountType.CHEQUING, currency);
@@ -242,5 +251,113 @@ class TransferServiceTest {
     @Test
     void unknownTransferIsNotFound() {
         assertThatThrownBy(() -> service.get(UUID.randomUUID())).isInstanceOf(NotFoundException.class);
+    }
+
+    // ---- Week 6: events ----
+
+    @Test
+    void aCompletedTransferRecordsOneTransferCompletedEventWithEverythingAConsumerNeeds() {
+        Account alice = openCad("500.00");
+        Account bob = openCad("0");
+
+        TransferResult result = service.transfer(request("k1", alice, bob, "40.00"));
+
+        assertThat(recorded).hasSize(1);
+        TransferCompleted event = (TransferCompleted) recorded.get(0);
+        assertThat(event.transferId()).isEqualTo(result.transfer().id());
+        assertThat(event.fromAccountId()).isEqualTo(alice.id());
+        assertThat(event.toAccountId()).isEqualTo(bob.id());
+        assertThat(event.fromCustomerId()).isEqualTo(customer);
+        assertThat(event.toCustomerId()).isEqualTo(customer);
+        assertThat(event.fromAccountNumber()).isEqualTo(alice.accountNumber());
+        assertThat(event.toAccountNumber()).isEqualTo(bob.accountNumber());
+        assertThat(event.amount()).isEqualByComparingTo("40.00");
+        assertThat(event.currency()).isEqualTo("CAD");
+        assertThat(event.completedAt()).isEqualTo(result.transfer().createdAt());
+    }
+
+    @Test
+    void aReplayedRequestRecordsNoSecondEvent() {
+        Account alice = openCad("500.00");
+        Account bob = openCad("0");
+
+        service.transfer(request("k1", alice, bob, "40.00"));
+        service.transfer(request("k1", alice, bob, "40.00"));
+
+        assertThat(recorded).hasSize(1);
+    }
+
+    @Test
+    void aRefusedTransferRecordsNothing() {
+        Account alice = openCad("10.00");
+        Account bob = openCad("0");
+
+        assertThatThrownBy(() -> service.transfer(request("k1", alice, bob, "10.01")))
+                .isInstanceOf(BusinessRuleException.class);
+
+        assertThat(recorded).isEmpty();
+    }
+
+    @Test
+    void aKeyReusedForADifferentRequestRecordsNothingNew() {
+        Account alice = openCad("500.00");
+        Account bob = openCad("0");
+        service.transfer(request("k1", alice, bob, "40.00"));
+
+        assertThatThrownBy(() -> service.transfer(request("k1", alice, bob, "41.00")))
+                .isInstanceOf(ConflictException.class);
+
+        assertThat(recorded).hasSize(1);
+    }
+
+    @Test
+    void droppingBelowTheAlertLevelAlsoRecordsLowBalanceDetectedForTheSender() {
+        Account alice = openCad("150.00");
+        Account bob = openCad("0");
+
+        service.transfer(request("k1", alice, bob, "60.00")); // 150 -> 90, below 100
+
+        assertThat(recorded).hasSize(2);
+        assertThat(recorded.get(0)).isInstanceOf(TransferCompleted.class);
+        LowBalanceDetected low = (LowBalanceDetected) recorded.get(1);
+        assertThat(low.accountId()).isEqualTo(alice.id());
+        assertThat(low.customerId()).isEqualTo(customer);
+        assertThat(low.accountNumber()).isEqualTo(alice.accountNumber());
+        assertThat(low.balance()).isEqualByComparingTo("90.00");
+        assertThat(low.threshold()).isEqualByComparingTo("100.00");
+        assertThat(low.currency()).isEqualTo("CAD");
+    }
+
+    @Test
+    void noAlertWhileTheSenderStaysAtOrAboveTheLevel() {
+        Account alice = openCad("200.00");
+        Account bob = openCad("0");
+
+        service.transfer(request("k1", alice, bob, "100.00")); // lands exactly on 100.00
+
+        assertThat(recorded).hasSize(1);
+        assertThat(recorded.get(0)).isInstanceOf(TransferCompleted.class);
+    }
+
+    @Test
+    void noSecondAlertWhileTheBalanceIsAlreadyBelowTheLevel() {
+        Account alice = openCad("150.00");
+        Account bob = openCad("0");
+
+        service.transfer(request("k1", alice, bob, "60.00")); // crosses: alert
+        service.transfer(request("k2", alice, bob, "10.00")); // already low: no new alert
+
+        assertThat(recorded.stream().filter(LowBalanceDetected.class::isInstance)).hasSize(1);
+        assertThat(recorded.stream().filter(TransferCompleted.class::isInstance)).hasSize(2);
+    }
+
+    @Test
+    void theReceiverIsNeverAlertedAboutLowBalance() {
+        Account alice = openCad("500.00");
+        Account bob = openCad("0");
+
+        service.transfer(request("k1", alice, bob, "10.00")); // bob is far below 100 but only RECEIVED money
+
+        assertThat(recorded.stream().filter(LowBalanceDetected.class::isInstance)).isEmpty();
     }
 }

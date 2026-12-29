@@ -4,6 +4,9 @@ import dev.harbour.bank.accounts.infra.JpaAccountRepository;
 import dev.harbour.bank.accounts.infra.SequenceAccountNumberGenerator;
 import dev.harbour.bank.customers.infra.JpaCustomerRepository;
 import dev.harbour.bank.ledger.infra.JdbcLedgerRepository;
+import dev.harbour.bank.notifications.infra.JdbcNotificationRepository;
+import dev.harbour.bank.notifications.infra.JdbcProcessedEvents;
+import dev.harbour.bank.outbox.infra.JdbcOutboxRepository;
 import dev.harbour.bank.transfers.infra.JdbcTransferRepository;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -34,6 +37,9 @@ import org.springframework.context.annotation.Import;
     JpaAccountRepository.class,
     SequenceAccountNumberGenerator.class,
     JdbcLedgerRepository.class,
-    JdbcTransferRepository.class
+    JdbcTransferRepository.class,
+    JdbcOutboxRepository.class,
+    JdbcNotificationRepository.class,
+    JdbcProcessedEvents.class
 })
 public @interface RepositoryTest {}

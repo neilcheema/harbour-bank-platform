@@ -5,9 +5,14 @@ import dev.harbour.bank.accounts.api.AccountView;
 import dev.harbour.bank.ledger.api.Ledger;
 import dev.harbour.bank.ledger.domain.JournalEntry;
 import dev.harbour.bank.ledger.domain.Posting;
+import dev.harbour.bank.outbox.api.EventOutbox;
 import dev.harbour.bank.shared.error.BusinessRuleException;
 import dev.harbour.bank.shared.error.ConflictException;
 import dev.harbour.bank.shared.error.NotFoundException;
+import dev.harbour.bank.shared.events.LowBalanceDetected;
+import dev.harbour.bank.shared.events.LowBalanceRule;
+import dev.harbour.bank.shared.events.TransferCompleted;
+import dev.harbour.bank.shared.money.Money;
 import dev.harbour.bank.transfers.domain.Transfer;
 import dev.harbour.bank.transfers.domain.TransferRepository;
 import dev.harbour.bank.transfers.domain.TransferRequest;
@@ -32,10 +37,14 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li><b>Lock both accounts</b>, in a fixed order, and check they are ACTIVE.
  *   <li><b>Check the currency</b>, then <b>post one balanced journal entry</b>. The ledger's constraints
  *       refuse an overdraft.
+ *   <li><b>Record the events</b> ({@code TransferCompleted}, and {@code LowBalanceDetected} if the sender's
+ *       balance just dropped below the alert level) in the outbox table (Week 6). They are rows in the
+ *       same transaction, so they exist if and only if the money moved. Nothing talks to Kafka here.
  * </ol>
  *
  * If any step fails, the whole transaction rolls back, including the key claim. A failed transfer
- * leaves no trace and the client may retry with the same key. (Only successes are remembered.)
+ * leaves no trace and the client may retry with the same key. (Only successes are remembered.) A replayed
+ * request records no events: the first call already announced the transfer.
  */
 @Service
 public class TransferService {
@@ -43,12 +52,22 @@ public class TransferService {
     private final TransferRepository transfers;
     private final AccountDirectory accounts;
     private final Ledger ledger;
+    private final EventOutbox events;
+    private final LowBalanceRule lowBalance;
     private final Clock clock;
 
-    public TransferService(TransferRepository transfers, AccountDirectory accounts, Ledger ledger, Clock clock) {
+    public TransferService(
+            TransferRepository transfers,
+            AccountDirectory accounts,
+            Ledger ledger,
+            EventOutbox events,
+            LowBalanceRule lowBalance,
+            Clock clock) {
         this.transfers = transfers;
         this.accounts = accounts;
         this.ledger = ledger;
+        this.events = events;
+        this.lowBalance = lowBalance;
         this.clock = clock;
     }
 
@@ -90,7 +109,48 @@ public class TransferService {
 
         // 3. Move the money. Insufficient funds surfaces here as a BusinessRuleException.
         ledger.post(entry);
+
+        // 4. Announce it (same transaction).
+        recordEvents(candidate, locked, entry.postedAt());
         return new TransferResult(candidate, false);
+    }
+
+    private void recordEvents(Transfer transfer, List<AccountView> locked, java.time.Instant at) {
+        AccountView from = viewOf(locked, transfer.fromAccountId());
+        AccountView to = viewOf(locked, transfer.toAccountId());
+        UUID fromCustomer = ownerOf(from);
+        UUID toCustomer = ownerOf(to);
+        Money amount = transfer.amount();
+        String currency = amount.currency().getCurrencyCode();
+
+        events.append(new TransferCompleted(
+                transfer.id(),
+                from.id(),
+                to.id(),
+                fromCustomer,
+                toCustomer,
+                from.accountNumber(),
+                to.accountNumber(),
+                amount.amount(),
+                currency,
+                at));
+
+        // Inside this transaction the ledger already includes our own posting, so this is the balance after.
+        Money after = ledger.balanceOf(from.id(), amount.currency());
+        Money before = after.plus(amount);
+        if (lowBalance.crossedBelow(before, after)) {
+            events.append(new LowBalanceDetected(
+                    from.id(), fromCustomer, from.accountNumber(), after.amount(), currency, lowBalance.threshold(), at));
+        }
+    }
+
+    private static AccountView viewOf(List<AccountView> locked, UUID id) {
+        return locked.stream().filter(a -> a.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    private UUID ownerOf(AccountView account) {
+        return accounts.findOwner(account.id())
+                .orElseThrow(() -> new IllegalStateException("Locked account has no owner: " + account.id()));
     }
 
     @Transactional(readOnly = true)
