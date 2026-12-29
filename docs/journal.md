@@ -195,3 +195,41 @@ Hibernate prints the SQL in the local profile. Freezing an account shows a SELEC
 - Everything is synthetic data in a fictional bank.
 
 **Next:** Week 6, the transactional outbox and Kafka events.
+
+## Week 6: Events (2026-12-29)
+
+**Goal:** Tell the rest of the system that a transfer happened without a second write that can disagree with the first. Database and Kafka share no transaction, so a crash between the two writes loses an event or invents one.
+
+**What I built**
+- Transactional outbox. `TransferService` writes `TransferCompleted` (and `LowBalanceDetected` when the sender crosses below 100.00) into an `outbox_events` table in the same transaction as the ledger entry. `OutboxService.append` uses `Propagation.MANDATORY`, so calling it outside a transaction is an error. A rolled-back transfer takes its events with it, and a replayed (idempotent) transfer records nothing.
+- Outbox relay. A scheduled poller runs `select ... for update skip locked`, sends each row to Kafka, waits for the ack and then marks the row published. On a failure it stops the batch, so a later event never overtakes an earlier one. A row that fails 20 times is parked and skipped.
+- Kafka (KRaft, no ZooKeeper) in Docker Compose. Producer `acks=all` with idempotence on, the aggregate id as the message key, and `event-id` and `event-type` headers.
+- A `notifications` module consumes both events, stores notifications and serves `GET /api/v1/notifications` (customers only; staff get 403). Account numbers in notifications are masked (`****1234`), and a receiver never sees the sender's account number.
+- Idempotent consumer. A `processed_events` insert with `on conflict do nothing`, in the same transaction as the notification inserts, makes a second delivery a no-op. A unique constraint on the notifications table is a second line of defence.
+- Dead-letter topic. Transient failures are retried 3 times, 500 ms apart. A poison message (bad header, bad payload, missing field) skips the retries and goes straight to `<topic>.DLT`, so it can't block the messages behind it.
+- A master switch, `harbour.events.enabled`. Most tests run with it off, so they need no broker.
+
+**What the tests caught**
+- 399 of 400 tests passed on the first run. The one failure was the dead-letter test. Spring Kafka names the dead-letter topic `<topic>-dlt` by default, and I had created and watched `<topic>.DLT`. The poison message was handled correctly but went to a topic nobody read. The log line `Destination resolver returned non-existent partition ...-dlt-2` gave it away. The fix was an explicit destination resolver.
+- The AI's offline stub run found one test mistake before I ever ran Maven: `findAndRegisterModules()` should be `findAndAddModules()` on Jackson's builder.
+- 400 tests pass, up from 317 in Week 5.
+
+**C# comparison**
+- The outbox is what MassTransit and NServiceBus offer as an EF Core outbox.
+- `@Scheduled` is a `BackgroundService` with a `PeriodicTimer`.
+- `for update skip locked` is `UPDLOCK, READPAST` in SQL Server.
+- `DefaultErrorHandler` plus `DeadLetterPublishingRecoverer` is the `_error` queue or the Azure Service Bus dead-letter queue.
+- The `processed_events` table is an inbox or idempotent-consumer table.
+
+**Decisions and gaps** (ADR-017)
+- Delivery is at-least-once. If the process dies after Kafka acks but before the row is marked published, the event is sent again. That is why the consumer must be idempotent, and I don't claim exactly-once.
+- Low balance is detected for transfers only, not withdrawals.
+- Published outbox rows and processed-event ids are never cleaned up. That needs a retention job.
+- Head-of-line blocking: one unpublishable event delays everything behind it until it is parked after 20 attempts.
+- Polling adds up to about a second of latency. A production system might use CDC (Debezium).
+- The dead-letter topic is inspected by hand with `kafka-console-consumer`. There is no replay tool.
+- The audit row from Week 5 is still written after commit. Moving it onto the outbox is future work.
+
+**Reminder for the AI workflow:** the AI again couldn't run Maven, Spring or Testcontainers in its sandbox. It verified the SQL on PostgreSQL 16 (including two sessions proving `skip locked`) and ran 50 plain-Java tests against stubs. My run found the topic-name bug, so my job stays the same: run it, read the failure and report it.
+
+**Next:** Week 7.
